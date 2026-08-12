@@ -1,0 +1,527 @@
+import { Segmented, Slider, Checkbox, Spin } from 'antd';
+import { motion, AnimatePresence } from 'framer-motion';
+
+function TalkRecordForm({ visible, onClose, onSubmit, grade, className, defaultName, studentsList }: any) {
+  const [category, setCategory] = useState('日常常规');
+  const [moodScore, setMoodScore] = useState(5);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+  
+  const [form] = Form.useForm();
+
+  useEffect(() => {
+     if (visible) {
+       form.resetFields();
+       if (defaultName) form.setFieldsValue({ name: defaultName });
+       setCategory('日常常规');
+       setMoodScore(5);
+       setIsSubmitting(false);
+       setIsSuccess(false);
+     }
+  }, [visible, defaultName, form]);
+
+  const categories = ['日常常规', '学习成绩', '违章违纪', '心理关爱'];
+  
+  const getEmoji = (score: number) => {
+     if (score <= 3) return '😠';
+     if (score <= 7) return '😐';
+     return '🙂';
+  };
+
+  const getThemeColor = () => {
+     if (category === '违章违纪' || category === '心理关爱') return 'text-rose-500 bg-rose-50 border-rose-200';
+     return 'text-[#10B981] bg-[#ECFDF5] border-[#A7F3D0]';
+  };
+  const getButtonClass = () => {
+     if (category === '违章违纪' || category === '心理关爱') return 'bg-rose-500 hover:bg-rose-600';
+     return 'bg-[#34D399] hover:bg-[#10B981]';
+  };
+
+  const wrapSubmit = async (values: any) => {
+     setIsSubmitting(true);
+     
+     const payload = {
+        ...values,
+        recordType: 'talk',
+        category,
+        moodScore,
+        moodEmoji: getEmoji(moodScore),
+        type: '面谈', 
+        date: new Date().toISOString()
+     };
+     
+     try {
+       await onSubmit(payload);
+       setIsSubmitting(false);
+       setIsSuccess(true);
+       setTimeout(() => {
+          onClose();
+       }, 1500);
+     } catch(e) {
+       setIsSubmitting(false);
+     }
+  };
+
+  if (!visible) return null;
+
+  return (
+     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/40 backdrop-blur-sm">
+        <motion.div 
+           initial={{ y: '100%', opacity: 0 }}
+           animate={{ y: 0, opacity: 1 }}
+           exit={{ y: '100%', opacity: 0 }}
+           transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+           className="bg-[#F5F7FA] w-full max-w-2xl h-[90vh] sm:h-auto sm:max-h-[85vh] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden"
+        >
+           {/* Header */}
+           <div className="bg-white px-6 py-5 border-b border-gray-100 flex justify-between items-center z-10 sticky top-0 shrink-0">
+               <div>
+                 <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
+                    <MessageCircle className="w-6 h-6 text-[#10B981]" />
+                    多功能谈心谈话记录
+                 </h2>
+                 <p className="text-xs text-gray-400 mt-1 font-medium tracking-wide">Record of conversations</p>
+               </div>
+               <button onClick={onClose} className="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors">
+                  <CloseOutlined />
+               </button>
+           </div>
+
+           {/* Content */}
+           <div className="p-4 sm:p-6 sm:px-8 overflow-y-auto flex-1 custom-scrollbar pb-24">
+              <div className="mb-6 bg-white p-2 rounded-2xl shadow-sm inline-block max-w-full overflow-x-auto">
+                 <Segmented
+                    options={categories}
+                    value={category}
+                    onChange={(val) => setCategory(val as string)}
+                    className="!bg-transparent"
+                 />
+              </div>
+
+              <div className="bg-white p-6 rounded-3xl shadow-[0_2px_10px_rgba(0,0,0,0.02)] border border-[#E7E5E4] relative overflow-hidden">
+                 <AnimatePresence mode="wait">
+                    <motion.div
+                       key={category}
+                       initial={{ opacity: 0, y: 10 }}
+                       animate={{ opacity: 1, y: 0 }}
+                       exit={{ opacity: 0, y: -10 }}
+                       transition={{ duration: 0.2 }}
+                    >
+                       <Form form={form} layout="vertical" onFinish={wrapSubmit} className="space-y-5">
+                          <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} transition={{delay: 0.1}}>
+                             <Form.Item name="name" label={<span className="font-semibold text-gray-700">学生姓名</span>} rules={[{required:true, message:'请输入姓名'}]}>
+                                <Input placeholder="请输入学生姓名" className="rounded-xl h-12 border-gray-200 bg-gray-50 hover:bg-white focus:bg-white transition-colors text-base" />
+                             </Form.Item>
+                          </motion.div>
+
+                          <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} transition={{delay: 0.15}}>
+                             <div className="mb-2 font-semibold text-gray-700 flex justify-between items-end">
+                                <label>情绪晴雨表 (1-10分)</label>
+                                <span className="text-3xl filter drop-shadow-sm">{getEmoji(moodScore)}</span>
+                             </div>
+                             <div className="px-3 py-1 bg-gray-50 rounded-xl border border-gray-100">
+                                <Slider 
+                                   min={1} max={10} 
+                                   value={moodScore} 
+                                   onChange={setMoodScore} 
+                                   trackStyle={{ backgroundColor: moodScore <= 3 ? '#F43F5E' : moodScore <= 7 ? '#FBBF24' : '#10B981' }}
+                                   handleStyle={{ borderColor: moodScore <= 3 ? '#F43F5E' : moodScore <= 7 ? '#FBBF24' : '#10B981', boxShadow: 'none' }}
+                                />
+                             </div>
+                          </motion.div>
+
+                          <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} transition={{delay: 0.2}}>
+                             <Form.Item name="topic" label={<span className="font-semibold text-gray-700">谈话主题 / {category === '违章违纪' ? '违纪描述' : category === '成绩分析' ? '考试分析' : '核心议题'}</span>} rules={[{required: true, message:'必填'}]}>
+                                <Input className="rounded-xl h-12 border-gray-200 bg-gray-50 hover:bg-white focus:bg-white transition-colors" placeholder="一句话概括谈话核心" />
+                             </Form.Item>
+                          </motion.div>
+
+                          <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} transition={{delay: 0.25}}>
+                             <Form.Item name="content" label={<span className="font-semibold text-gray-700">谈心过程记录</span>} rules={[{required: true, message:'必填'}]}>
+                                <Input.TextArea rows={4} className="rounded-xl border-gray-200 bg-gray-50 hover:bg-white focus:bg-white transition-colors !p-4 leading-relaxed" placeholder="记录学生的反应、你的引导以及达成的共识..." />
+                             </Form.Item>
+                          </motion.div>
+                          
+                          {(category === '违章违纪' || category === '学习成绩') && (
+                             <motion.div initial={{opacity:0, height: 0}} animate={{opacity:1, height: 'auto'}} transition={{delay: 0.3}} className="overflow-hidden">
+                                <Form.Item name="intervention" label={<span className="font-semibold text-gray-700">处理/干预措施</span>}>
+                                   <Input.TextArea rows={2} className="rounded-xl border-gray-200 bg-gray-50 focus:bg-white transition-colors" placeholder="列出已采取的行动或处分结论" />
+                                </Form.Item>
+                             </motion.div>
+                          )}
+
+                          <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} transition={{delay: 0.35}}>
+                             <Form.Item name="suggestion" label={<span className="font-semibold text-gray-700">后续跟踪建议</span>}>
+                                <Input.TextArea rows={2} className="rounded-xl border-gray-200 bg-gray-50 focus:bg-white transition-colors" placeholder="未来的关注点或下次沟通计划" />
+                             </Form.Item>
+                          </motion.div>
+
+                          {/* Hidden inputs to capture form context properly */}
+                          <Form.Item name="class" hidden initialValue={className}><Input /></Form.Item>
+                          <Form.Item name="grade" hidden initialValue={grade}><Input /></Form.Item>
+                       </Form>
+                    </motion.div>
+                 </AnimatePresence>
+              </div>
+           </div>
+
+           {/* Footer */}
+           <div className="p-4 sm:px-6 sm:py-5 bg-white border-t border-gray-100 shrink-0 sticky bottom-0 z-10 flex items-center justify-between shadow-[0_-4px_10px_rgba(0,0,0,0.02)]">
+              <span className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${getThemeColor()}`}>
+                  {category}模式
+              </span>
+              <button 
+                 onClick={() => form.submit()}
+                 disabled={isSubmitting || isSuccess}
+                 className={`${getButtonClass()} text-white rounded-full px-8 h-12 font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center min-w-[120px] disabled:opacity-70 disabled:cursor-not-allowed`}
+              >
+                 {isSuccess ? (
+                    <motion.div initial={{scale:0}} animate={{scale:1}} className="flex items-center gap-2">
+                       <CheckCircleFilled className="text-xl" /> 已保存
+                    </motion.div>
+                 ) : isSubmitting ? (
+                    <span className="flex items-center gap-2"><Spin size="small" /> 保存中...</span>
+                 ) : (
+                    '保存记录'
+                 )}
+              </button>
+           </div>
+        </motion.div>
+     </div>
+  );
+}
+
+function Consultations() {
+  const { user } = getAuthData();
+  const [structure, setStructure] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [classData, setClassData] = useState<Record<string, any[]>>({});
+  const [loadingClasses, setLoadingClasses] = useState<Record<string, boolean>>({});
+  
+  const [createModalVisible, setCreateModalVisible] = useState(false);
+  const [talkRecordVisible, setTalkRecordVisible] = useState(false);
+  const [selectedContext, setSelectedContext] = useState({ grade: '', className: '', studentName: '' });
+  
+  const [studentsList, setStudentsList] = useState<any[]>([]);
+  const [stats, setStats] = useState({ total: 0, month: 0, pending: 0 });
+
+  useEffect(() => {
+    axiosInstance.get('/structure').then(res => {
+      setStructure(Array.isArray(res.data) ? res.data : []);
+      setLoading(false);
+    });
+    axiosInstance.get('/students').then(res => {
+        setStudentsList(Array.isArray(res.data) ? res.data : []);
+    });
+    axiosInstance.get('/stats').then(res => {
+        setStats({
+           total: res.data?.totalConsultations || 0,
+           month: res.data?.monthConsultations || 0,
+           pending: 0
+        });
+    }).catch(() => {
+        setStats({ total: 0, month: 0, pending: 0 });
+    });
+  }, []);
+
+  const fetchConsultations = (grade: string, className: string) => {
+      const key = `${grade}-${className}`;
+      setLoadingClasses(prev => ({ ...prev, [key]: true }));
+      axiosInstance.get('/consultations', { params: { grade, className } }).then(res => {
+        setClassData(prev => ({ ...prev, [key]: Array.isArray(res.data) ? res.data : [] }));
+        setLoadingClasses(prev => ({ ...prev, [key]: false }));
+      });
+  };
+
+  const handleClassExpand = (grade: string, className: string, isExpanded: boolean) => {
+    if (isExpanded) {
+       fetchConsultations(grade, className);
+    }
+  };
+
+  const isPsych = user?.role === 'psychology_teacher' || user?.role === 'admin';
+  const pageTitle = isPsych ? '咨询档案 (专职视角)' : '谈心谈话管理';
+  const pageDesc = isPsych ? '全覆盖深层心理支持与关怀' : '多功能谈心系统: 记录每一次对话';
+
+  // Stats purely for frontend 
+  const totalCount = Object.values(classData).flat().length;
+  // Calculate today, week, month from classData (Just an approx filtering for the UI requirement)
+  const todayCount = Object.values(classData).flat().filter((r:any) => new Date(r.date).toDateString() === new Date().toDateString()).length;
+  const monthCount = Object.values(classData).flat().filter((r:any) => new Date(r.date).getMonth() === new Date().getMonth() && new Date(r.date).getFullYear() === new Date().getFullYear()).length;
+
+
+  const columns = [
+    { title: '学生姓名', dataIndex: ['student', 'name'], key: 'studentName', render(v:any, r:any) {
+        return <div className="font-semibold text-gray-800">{v} <span className="text-xs text-gray-400 font-normal ml-1">({r.student?.class})</span></div>;
+    } },
+    { title: '记录类型', key: 'type', render: (r: any) => {
+        if(r.recordType === 'talk') {
+            const colors:any = {'违章违纪':'red','心理关爱':'rose','学习成绩':'orange', '日常常规':'green'};
+            const col = colors[r.category] || 'green';
+            return <Tag color={col} icon={<span>{r.moodEmoji}</span>} className="px-2 py-1 rounded-md ml-1">{r.category}</Tag>
+        }
+        return <Tag color="blue" className="px-2 py-1 rounded-md">心理咨询 - {r.type}</Tag>;
+    }},
+    { title: '核心议题', dataIndex: 'topic', key: 'topic', render: (v:string) => <span className="text-gray-600 truncate max-w-[200px] inline-block" title={v}>{v}</span> },
+    { title: '记录人/分享', key: 'visibility', render: (r:any) => {
+        return (
+           <div className="flex flex-col gap-1 text-[11px] text-gray-500">
+             {r.isSharedWithHeadTeacher && <span><CheckCircleFilled className="text-green-500"/> 已抄送班主任</span>}
+             {r.isSharedWithGradeManager && <span><CheckCircleFilled className="text-green-500"/> 已抄送年级组</span>}
+           </div>
+        );
+    }},
+    { title: '时间', dataIndex: 'date', key: 'date', render: (d: string) => <span className="font-mono text-gray-500 text-xs">{new Date(d).toLocaleDateString()}</span> },
+    { title: '操作', key: 'action', render: (r:any) => <Button size="small" type="text" className="text-indigo-600 font-semibold bg-indigo-50 hover:bg-indigo-100" onClick={()=>{message.info('详情正在开发中');}}>查阅档案</Button> }
+  ];
+
+  const handleCreate = async (values: any) => {
+    try {
+      let st = studentsList.find(s => s.name === values.name && s.class === values.class);
+      if (!st) {
+          const res = await axiosInstance.post('/students', { name: values.name, class: values.class, grade: values.grade || '未知年级' });
+          st = res.data;
+      }
+      
+      const payload = { ...values, studentId: st.id };
+      delete payload.name;
+      delete payload.class;
+      delete payload.grade;
+
+      await axiosInstance.post('/consultations', payload);
+      message.success('记录添加成功');
+      setCreateModalVisible(false);
+      setTalkRecordVisible(false);
+      
+      const key = `${st.grade}-${st.class}`;
+      if (classData[key] || true) fetchConsultations(st.grade, st.class);
+      
+    } catch(err) {
+      console.error(err);
+      throw err; // For TalkRecordForm to catch
+    }
+  };
+
+  const openTalkRecord = (grade:string, className:string) => {
+      setSelectedContext({ grade, className, studentName: '' });
+      setTalkRecordVisible(true);
+  };
+
+  const openCounselingRecord = (grade:string, className:string) => {
+      setSelectedContext({ grade, className, studentName: '' });
+      setCreateModalVisible(true);
+  }
+
+  return (
+    <div className="p-6 md:p-10 bg-[#F5F7FA] min-h-screen font-sans">
+      <div className="max-w-7xl mx-auto">
+         {/* Header */}
+         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
+             <div className="flex items-center gap-4">
+                <div className="w-14 h-14 bg-white shadow-sm border border-gray-100 rounded-2xl flex items-center justify-center text-indigo-500 shrink-0">
+                    <MessageCircle size={28} />
+                </div>
+                <div>
+                   <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">{pageTitle}</h1>
+                   <p className="text-gray-500 mt-1 text-sm font-medium">{pageDesc}</p>
+                </div>
+             </div>
+             
+             <div className="flex gap-3">
+                 {!isPsych && (
+                     <Button 
+                        onClick={() => openTalkRecord('', '')} 
+                        size="large" 
+                        className="bg-[#10B981] hover:bg-[#059669] text-white border-none rounded-full px-6 font-bold shadow-md hover:shadow-lg transition-all h-11 flex items-center" 
+                        icon={<PlusOutlined />}
+                     >
+                        录入谈心谈话
+                     </Button>
+                 )}
+                 {isPsych && (
+                     <Button 
+                        onClick={() => openCounselingRecord('','')} 
+                        type="primary" 
+                        size="large" 
+                        className="bg-indigo-600 hover:bg-indigo-700 border-none rounded-full px-6 font-bold shadow-md hover:shadow-lg transition-all h-11 flex items-center" 
+                        icon={<MessageOutlined />}
+                     >
+                        新增专业咨询记录
+                     </Button>
+                 )}
+             </div>
+         </div>
+
+         {/* Stats Cards for Psych Teacher */}
+         {isPsych && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-8">
+               <motion.div initial={{opacity:0, y:10}} animate={{opacity:1,y:0}} className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 flex items-center justify-between overflow-hidden relative">
+                   <div className="absolute right-[-20px] top-[-20px] w-24 h-24 bg-indigo-50 rounded-full opacity-50"></div>
+                   <div><div className="text-sm font-bold text-gray-400 mb-1">今日接入</div><div className="text-4xl font-black text-indigo-600">{todayCount}</div></div>
+                   <div className="w-12 h-12 bg-indigo-50/80 rounded-2xl flex items-center justify-center text-indigo-500 backdrop-blur-md relative z-10"><MessageCircle size={24}/></div>
+               </motion.div>
+               <motion.div initial={{opacity:0, y:10}} animate={{opacity:1,y:0}} transition={{delay:0.1}} className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 flex items-center justify-between overflow-hidden relative">
+                   <div className="absolute right-[-20px] top-[-20px] w-24 h-24 bg-emerald-50 rounded-full opacity-50"></div>
+                   <div><div className="text-sm font-bold text-gray-400 mb-1">本月记录</div><div className="text-4xl font-black text-emerald-500">{monthCount}</div></div>
+                   <div className="w-12 h-12 bg-emerald-50/80 rounded-2xl flex items-center justify-center text-emerald-500 backdrop-blur-md relative z-10"><Activity size={24}/></div>
+               </motion.div>
+               <motion.div initial={{opacity:0, y:10}} animate={{opacity:1,y:0}} transition={{delay:0.2}} className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 flex items-center justify-between overflow-hidden relative">
+                   <div className="absolute right-[-20px] top-[-20px] w-24 h-24 bg-blue-50 rounded-full opacity-50"></div>
+                   <div><div className="text-sm font-bold text-gray-400 mb-1">系统全量档案</div><div className="text-4xl font-black text-blue-500">{stats.total}</div></div>
+                   <div className="w-12 h-12 bg-blue-50/80 rounded-2xl flex items-center justify-center text-blue-500 backdrop-blur-md relative z-10"><FolderOpen size={24}/></div>
+               </motion.div>
+            </div>
+         )}
+         
+         {/* Structure Iteration */}
+         <div className="bg-transparent space-y-8">
+           {loading ? <div className="text-center py-20 text-indigo-400"><Spin size="large" /></div> : structure.map((g: any, i) => (
+              <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} transition={{delay: i*0.1}} key={g.grade} className="bg-white rounded-3xl p-8 border border-[#E7E5E4] shadow-sm transform transition-all duration-300">
+                 <div className="flex items-center gap-4 mb-8">
+                    <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center font-black text-slate-500 text-lg">{g.grade.replace(/[^0-9]/g,'') || '级'}</div>
+                    <h2 className="text-2xl font-extrabold text-[#1C1917] flex-1">{g.grade} <span className="text-sm text-gray-400 font-medium ml-2">{g.classes.length}个活跃班级</span></h2>
+                 </div>
+                 <Collapse ghost expandIconPosition="end" className="consultation-collapse" onChange={(keys) => {
+                    const lastExpanded = keys.length > 0 ? keys[keys.length - 1] : null;
+                    if (lastExpanded) {
+                       handleClassExpand(g.grade, lastExpanded as string, true);
+                    }
+                 }}>
+                    {g.classes.map((cls: any) => {
+                       const key = `${g.grade}-${cls.name}`;
+                       return (
+                          <Panel 
+                            header={
+                               <div className="flex items-center justify-between w-full pr-4">
+                                  <div className="font-bold text-gray-700 text-lg flex items-center gap-3">
+                                      <span className="w-3 h-3 rounded-full bg-blue-400"></span>
+                                      {cls.name}
+                                  </div>
+                                  <span className="text-xs bg-gray-100 text-gray-500 px-3 py-1 rounded-full font-bold">
+                                     {classData[key] ? `${classData[key].length}条` : '展开加载'}
+                                  </span>
+                               </div>
+                            } 
+                            key={cls.name}
+                            className="bg-[#FAFAF9] mb-4 border border-[#E7E5E4] rounded-2xl overflow-hidden hover:border-blue-300 transition-colors"
+                          >
+                            <div className="bg-white px-2 py-4">
+                              <div className="mb-4 flex gap-3">
+                                {!isPsych && (
+                                   <Button size="small" className="rounded-full text-emerald-600 bg-emerald-50 border-none font-bold px-4" onClick={() => openTalkRecord(g.grade, cls.name)}>
+                                      录入该班学生谈话记录
+                                   </Button>
+                                )}
+                                {isPsych && (
+                                   <Button size="small" className="rounded-full text-indigo-600 bg-indigo-50 border-none font-bold px-4" onClick={() => openCounselingRecord(g.grade, cls.name)}>
+                                      新增该班学生咨询档案
+                                   </Button>
+                                )}
+                              </div>
+                              <Table 
+                                columns={columns} 
+                                dataSource={classData[key] || []} 
+                                rowKey="id" 
+                                pagination={{pageSize: 5}} 
+                                loading={loadingClasses[key]}
+                                size="small"
+                                className="custom-sub-table"
+                              />
+                            </div>
+                          </Panel>
+                       )
+                    })}
+                 </Collapse>
+              </motion.div>
+           ))}
+         </div>
+         
+         <style dangerouslySetInnerHTML={{__html: `
+            .consultation-collapse .ant-collapse-item-active { border: 1px solid #93C5FD !important; box-shadow: 0 4px 20px rgba(59,130,246,0.08); }
+            .consultation-collapse .ant-collapse-header { padding: 16px 20px !important; }
+            .consultation-collapse .ant-collapse-content-box { padding: 0 !important; }
+            .custom-sub-table .ant-table-thead > tr > th { background: #F8FAFC !important; color: #64748B !important; font-weight: 700; border-bottom: 2px solid #F1F5F9; }
+         `}}></style>
+         
+         <TalkRecordForm 
+             visible={talkRecordVisible} 
+             onClose={() => setTalkRecordVisible(false)} 
+             onSubmit={handleCreate}
+             grade={selectedContext.grade}
+             className={selectedContext.className}
+             defaultName={selectedContext.studentName}
+             studentsList={studentsList}
+         />
+
+         {/* Legacy Counseling form for psych teacher */}
+         <Modal open={createModalVisible} onCancel={() => setCreateModalVisible(false)} title={<span className="font-bold text-lg">新增心理辅导咨访档案</span>} footer={null} destroyOnClose width={700}>
+            <Form layout="vertical" onFinish={handleCreate} className="mt-4 pb-4" initialValues={{ isSharedWithHeadTeacher: false, isSharedWithGradeManager: false, ...selectedContext }}>
+               <div className="grid grid-cols-2 gap-4">
+               <Form.Item name="name" label={<span className="font-semibold text-gray-700">学生姓名</span>} rules={[{required: true}]}>
+                  <Input placeholder="输入学生姓名" className="rounded-xl h-11 bg-gray-50 focus:bg-white" />
+               </Form.Item>
+               <div className="grid grid-cols-2 gap-2">
+                  <Form.Item name="grade" label={<span className="font-semibold text-gray-700">年级</span>} rules={[{required: true}]}>
+                     <Input placeholder="如: 高一" className="rounded-xl h-11 bg-gray-50 focus:bg-white" />
+                  </Form.Item>
+                  <Form.Item name="class" label={<span className="font-semibold text-gray-700">班级</span>} rules={[{required: true}]}>
+                     <Input placeholder="如: 1班" className="rounded-xl h-11 bg-gray-50 focus:bg-white" />
+                  </Form.Item>
+               </div>
+               
+               <Form.Item name="date" label={<span className="font-semibold text-gray-700">辅导日期</span>} rules={[{required: true}]}>
+                  <Input type="date" className="h-11 rounded-xl bg-gray-50 focus:bg-white" />
+               </Form.Item>
+               <Form.Item name="type" label={<span className="font-semibold text-gray-700">辅导形式</span>} rules={[{required: true}]}>
+                  <Select className="h-11"><Option value="面谈">面谈</Option><Option value="电话">电话</Option><Option value="网络">网络</Option><Option value="其他">其他</Option></Select>
+               </Form.Item>
+               <Form.Item name="duration" label={<span className="font-semibold text-gray-700">辅导时长(分钟)</span>}>
+                  <Input type="number" className="rounded-xl h-11 bg-gray-50 focus:bg-white" />
+               </Form.Item>
+               <Form.Item name="count" label={<span className="font-semibold text-gray-700">第几次辅导</span>}>
+                  <Input type="number" className="rounded-xl h-11 bg-gray-50 focus:bg-white" />
+               </Form.Item>
+               </div>
+               
+               <Form.Item name="topic" label={<span className="font-semibold text-gray-700">主要议题/来访原因</span>} className="col-span-2" rules={[{required: true}]}>
+               <Input.TextArea rows={2} className="rounded-xl bg-gray-50 focus:bg-white" placeholder="核心干预问题" />
+               </Form.Item>
+               <Form.Item name="content" label={<span className="font-semibold text-gray-700">主要倾诉与交谈内容</span>} className="col-span-2" rules={[{required: true}]}>
+               <Input.TextArea rows={3} className="rounded-xl bg-gray-50 focus:bg-white" placeholder="学生反应与自述核心..." />
+               </Form.Item>
+               <Form.Item name="assessment" label={<span className="font-semibold text-gray-700">评估与分析</span>} className="col-span-2">
+               <Input.TextArea rows={2} className="rounded-xl bg-gray-50 focus:bg-white" placeholder="专业视角的评估分析"/>
+               </Form.Item>
+               <Form.Item name="intervention" label={<span className="font-semibold text-gray-700">干预方案与指导</span>} className="col-span-2">
+               <Input.TextArea rows={3} className="rounded-xl bg-gray-50 focus:bg-white" placeholder="实际操作与安抚策略..."/>
+               </Form.Item>
+               <Form.Item name="suggestion" label={<span className="font-semibold text-gray-700">后续跟踪计划</span>} className="col-span-2">
+               <Input.TextArea rows={2} className="rounded-xl bg-gray-50 focus:bg-white" />
+               </Form.Item>
+
+               {isPsych && (
+                  <div className="col-span-2 bg-[#F8FAFC] rounded-2xl p-5 mb-6 border border-[#E2E8F0]">
+                     <div className="font-bold text-slate-800 mb-3 flex items-center gap-2"><ShareAltOutlined className="text-indigo-500" /> 记录共享与协同授权</div>
+                     <p className="text-xs text-slate-500 mb-4">心理档案原则上严格保密。如需班主任或年级组长协同关注，请主动开启以下脱敏查阅授权。</p>
+                     <div className="flex gap-8">
+                        <Form.Item name="isSharedWithHeadTeacher" valuePropName="checked" className="mb-0">
+                           <Switch checkedChildren="已开放给班主任" unCheckedChildren="不对班主任开放" className="mr-2" />
+                        </Form.Item>
+                        <Form.Item name="isSharedWithGradeManager" valuePropName="checked" className="mb-0">
+                           <Switch checkedChildren="已开放给年级组长" unCheckedChildren="不对年级组长开放" className="mr-2" />
+                        </Form.Item>
+                     </div>
+                  </div>
+               )}
+
+               <div className="flex justify-end gap-3 pt-4 border-t border-gray-100">
+                  <Button onClick={() => setCreateModalVisible(false)} className="rounded-full h-11 px-8 font-semibold">取消</Button>
+                  <Button type="primary" htmlType="submit" className="rounded-full bg-indigo-600 h-11 px-10 font-bold shadow-md hover:shadow-lg transition-all">保存并专业归档</Button>
+               </div>
+            </Form>
+         </Modal>
+
+      </div>
+    </div>
+  );
+}

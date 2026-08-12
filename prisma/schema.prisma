@@ -1,0 +1,201 @@
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  username  String   @unique
+  password  String
+  name      String
+  role      String   // admin, grade_director, psychology_teacher, head_teacher
+  grade     String?  // for grade_director and psychology_teacher
+  class     String?  // for head_teacher
+  isLocked  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  isDeleted Boolean  @default(false)
+
+  auditLogs AuditLog[]
+}
+
+model Student {
+  id             Int      @id @default(autoincrement())
+  studentNumber  String   @unique
+  name           String
+  gender         String
+  grade          String
+  class          String
+  photoUrl       String?
+  campus         String   @default("普高") // "普高" (普通高中部) or "高复" (高考复读部)
+  warningLevel   Int      @default(0) // 0: none, 1: level 1, 2: level 2, 3: level 3, 4: level 4
+  riskFactors    String?  // 预警风险概览/风险因素
+  
+  // 一生一策相关字段
+  idCard         String?
+  birthDate      String?
+  ethnicity      String?
+  guardianName    String?
+  guardianRelation String?
+  guardianAge     String?
+  guardianJob     String?
+  guardianPhone   String?
+  homeAddress    String?
+  commuteType    String?
+  hasLeave       Boolean  @default(false)
+  leaveReason    String?
+  transferHistory String?
+  familyInfo     String?  
+  healthInfo     String?  
+  evaluations    String?
+  // Additional 一生一策 features
+  headTeacher    String?
+  lifeTeacher    String?
+  issueSummary   String?
+  suicideRisk    String?
+  supportMembers String?
+  familyMembers  String?
+  parentsMarriage String?
+  isOnlyChild    Boolean?
+  livingCondition String?
+  medicalHistory  String?
+  psychiatricHistory String?
+  familyPsychiatricHistory String?
+  lifeEvents     String?
+  overallImpression String?
+  schoolPerformance String?
+  crisisPerformance String?
+  psychologicalTests String?
+  medicalTreatment String?
+  
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  isDeleted      Boolean  @default(false)
+
+  consultations  Consultation[]
+  trackings      Tracking[]
+  incidents      Incident[]
+  tests          TestResult[]
+  classTransferLogs ClassTransferLog[]
+}
+
+model Consultation {
+  id               Int      @id @default(autoincrement())
+  studentId        Int
+  student          Student  @relation(fields: [studentId], references: [id])
+  teacherId        Int
+  date             DateTime
+  type             String   // 面谈、电话、网络、其他
+  duration         Int?     // 辅导时长(分钟)
+  count            Int?     // 第几次辅导
+  topic            String   // 主要议题/来访原因
+  content          String   // 倾诉内容
+  behavior         String?  // 情绪/行为表现
+  assessment       String?  // 评估与分析
+  intervention     String?  // 干预与处理
+  suggestion       String?  // 下一步计划 (对学生)
+  teacherSuggestion String? // 对班主任/学校的建议
+  parentSuggestion String?  // 对家长的建议
+  crisisRisk       String?  // 危机风险评估 (无、低、中、高等)
+  
+  recordType       String   @default("counseling") // "counseling" or "talk"
+  category         String?  // 日常常规、学习成绩、违章违纪、心理关爱等
+  moodScore        Int?     // 情绪分值 (1-10)
+  moodEmoji        String?  // 情绪表情
+
+  isSharedWithHeadTeacher  Boolean @default(false)
+  isSharedWithGradeManager Boolean @default(false)
+  isSharedWithForm Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  isDeleted        Boolean  @default(false)
+}
+
+model Tracking {
+  id          Int      @id @default(autoincrement())
+  studentId   Int
+  student     Student  @relation(fields: [studentId], references: [id])
+  date        DateTime
+  type        String   // 家访, 安全协议等
+  description String
+  attachments String?  
+  uploaderId  Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  isDeleted   Boolean  @default(false)
+}
+
+model Incident {
+  id             Int      @id @default(autoincrement())
+  studentId      Int
+  student        Student  @relation(fields: [studentId], references: [id])
+  date           DateTime @default(now())
+  type           String   @default("危机/突发事件")
+  location       String   @default("校内")
+  description    String   @default("无描述")
+  process        String   @default("处理中")
+  result         String   @default("跟进中")
+  attachments    String?
+  notifiedGrade  Boolean  @default(false)
+  notifiedParent Boolean  @default(false)
+  warningLevel   Int      @default(1)
+  uploaderId     Int      @default(1)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  isDeleted      Boolean  @default(false)
+}
+
+model ClassTransferLog {
+  id           Int      @id @default(autoincrement())
+  studentId    Int
+  student      Student  @relation(fields: [studentId], references: [id])
+  fromGrade    String
+  fromClass    String
+  toGrade      String
+  toClass      String
+  reason       String   @default("学籍/走班异动")
+  operatorId   Int      @default(1)
+  operatorName String?
+  createdAt    DateTime @default(now())
+}
+
+model TestResult {
+  id          Int      @id @default(autoincrement())
+  studentId   Int
+  student     Student  @relation(fields: [studentId], references: [id])
+  testName    String
+  score       Float
+  suggestion  String
+  date        DateTime @default(now())
+  createdAt   DateTime @default(now())
+  isDeleted   Boolean  @default(false)
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id])
+  action     String
+  targetType String   // 'student', 'consultation', etc.
+  targetId   Int?
+  details    String?
+  ipAddress  String?
+  timestamp  DateTime @default(now())
+}
+
+model CustomGrade {
+  id     Int    @id @default(autoincrement())
+  name   String @unique
+  campus String @default("普高")
+}
+
+model CustomClass {
+  id     Int    @id @default(autoincrement())
+  name   String
+  grade  String
+  campus String @default("普高")
+}

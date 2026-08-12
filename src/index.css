@@ -1,0 +1,305 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  font-family: var(--font-sans);
+  line-height: 1.6;
+  background-color: #0A0D14 !important;
+  color: #F8FAFC !important;
+  margin: 0;
+  padding: 0;
+}
+
+/* --- Dark Glassmorphism Design System --- */
+.glass-card {
+  background: rgba(15, 22, 36, 0.65);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.6), inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+}
+
+.glass-card-hover {
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.glass-card-hover:hover {
+  border-color: rgba(0, 229, 255, 0.35);
+  box-shadow: 0 20px 50px -10px rgba(0, 229, 255, 0.18), inset 0 1px 0 0 rgba(255, 255, 255, 0.15);
+  transform: translateY(-2px);
+}
+
+.glass-panel {
+  background: rgba(13, 18, 30, 0.85);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Glow effects */
+.glow-emerald {
+  box-shadow: 0 0 20px rgba(0, 230, 118, 0.35);
+}
+
+.glow-cyan {
+  box-shadow: 0 0 20px rgba(0, 229, 255, 0.35);
+}
+
+.glow-red {
+  box-shadow: 0 0 20px rgba(255, 59, 48, 0.4);
+}
+
+@keyframes breathing-red {
+  0% { box-shadow: 0 0 8px rgba(255, 59, 48, 0.4); border-color: rgba(255, 59, 48, 0.5); }
+  50% { box-shadow: 0 0 24px rgba(255, 59, 48, 0.85); border-color: rgba(255, 59, 48, 1); }
+  100% { box-shadow: 0 0 8px rgba(255, 59, 48, 0.4); border-color: rgba(255, 59, 48, 0.5); }
+}
+
+@keyframes pulsing-green {
+  0% { transform: scale(0.95); opacity: 0.8; box-shadow: 0 0 0 0 rgba(0, 230, 118, 0.7); }
+  70% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 10px rgba(0, 230, 118, 0); }
+  100% { transform: scale(0.95); opacity: 0.8; box-shadow: 0 0 0 0 rgba(0, 230, 118, 0); }
+}
+
+.high-risk-alert {
+  animation: breathing-red 2s infinite ease-in-out;
+}
+
+.status-pulse-green {
+  animation: pulsing-green 2s infinite ease-in-out;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(10, 13, 20, 0.6);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 229, 255, 0.5);
+}
+
+/* Ant Design Global Overrides for Dark Mode */
+.ant-layout {
+  background-color: #0A0D14 !important;
+}
+
+.ant-layout-sider {
+  background-color: transparent !important;
+}
+
+.ant-menu {
+  background: transparent !important;
+  color: #94A3B8 !important;
+}
+
+.ant-menu-item {
+  color: #94A3B8 !important;
+  border-radius: 12px !important;
+  margin-bottom: 4px !important;
+  transition: all 0.2s ease-in-out !important;
+}
+
+.ant-menu-item:hover {
+  color: #00E5FF !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+
+.ant-menu-item-selected {
+  background: linear-gradient(90deg, rgba(0, 229, 255, 0.18) 0%, rgba(0, 229, 255, 0.05) 100%) !important;
+  color: #00E5FF !important;
+  font-weight: 700 !important;
+  border-left: 3px solid #00E5FF !important;
+}
+
+.ant-card {
+  background: rgba(15, 22, 36, 0.6) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  backdrop-filter: blur(16px) !important;
+  color: #F8FAFC !important;
+  border-radius: 18px !important;
+}
+
+.ant-card-head {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  color: #FFFFFF !important;
+  font-weight: 700 !important;
+}
+
+.ant-modal-content, .ant-drawer-content {
+  background: rgba(13, 19, 32, 0.95) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  backdrop-filter: blur(24px) !important;
+  color: #F8FAFC !important;
+  border-radius: 20px !important;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8) !important;
+}
+
+.ant-modal-header, .ant-drawer-header {
+  background: transparent !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+.ant-modal-title, .ant-drawer-title {
+  color: #FFFFFF !important;
+  font-weight: 800 !important;
+}
+
+.ant-table {
+  background: transparent !important;
+  color: #CBD5E1 !important;
+}
+
+.ant-table-thead > tr > th {
+  background: rgba(255, 255, 255, 0.03) !important;
+  color: #94A3B8 !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  font-weight: 600 !important;
+}
+
+.ant-table-tbody > tr > td {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+  color: #E2E8F0 !important;
+}
+
+.ant-table-tbody > tr:hover > td {
+  background: rgba(255, 255, 255, 0.04) !important;
+}
+
+.ant-input, .ant-input-affix-wrapper, .ant-select-selector, .ant-picker {
+  background-color: rgba(10, 15, 26, 0.8) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #FFFFFF !important;
+  border-radius: 10px !important;
+}
+
+.ant-input::placeholder, .ant-select-selection-placeholder {
+  color: #64748B !important;
+}
+
+.ant-input:focus, .ant-input-affix-wrapper-focused, .ant-select-focused .ant-select-selector {
+  border-color: #00E5FF !important;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.25) !important;
+}
+
+.ant-select-dropdown {
+  background-color: #0F172A !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 12px !important;
+}
+
+.ant-select-item {
+  color: #CBD5E1 !important;
+}
+
+.ant-select-item-option-selected {
+  background-color: rgba(0, 229, 255, 0.2) !important;
+  color: #00E5FF !important;
+}
+
+.ant-pagination-item {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+.ant-pagination-item a {
+  color: #CBD5E1 !important;
+}
+
+.ant-pagination-item-active {
+  border-color: #00E5FF !important;
+  background: rgba(0, 229, 255, 0.15) !important;
+}
+
+.ant-pagination-item-active a {
+  color: #00E5FF !important;
+}
+
+.ant-tabs-nav::before {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+.ant-tabs-tab {
+  color: #94A3B8 !important;
+}
+
+.ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: #00E5FF !important;
+  font-weight: 700 !important;
+}
+
+.ant-tabs-ink-bar {
+  background: #00E5FF !important;
+}
+
+/* Ant Design overrides for mobile */
+@media (max-width: 768px) {
+  .ant-layout-sider {
+    position: absolute;
+    height: 100vh;
+    z-index: 100;
+  }
+}
+
+/* Ripple effect setup */
+.ripple-button {
+  position: relative;
+  overflow: hidden;
+}
+.ripple-button::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.5);
+  opacity: 0;
+  border-radius: 100%;
+  transform: scale(1) translate(-50%, -50%);
+  transform-origin: 50% 50%;
+}
+.ripple-button:active::after {
+  animation: ripple 0.6s ease-out;
+}
+@keyframes ripple {
+  0% { transform: scale(0) translate(-50%, -50%); opacity: 0.5; }
+  100% { transform: scale(20) translate(-50%, -50%); opacity: 0; }
+}
+
+.page-transition-enter {
+  opacity: 0;
+  transform: translateY(10px);
+}
+.page-transition-enter-active {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 300ms, transform 300ms;
+}
+
+@media print {
+  .no-print, .hidden-print, .ant-layout-sider, .ant-layout-header {
+    display: none !important;
+  }
+  .printable-profile {
+    background: white !important;
+    padding: 0 !important;
+  }
+  body, html, .ant-layout, .ant-layout-content {
+    background: white !important;
+  }
+}
