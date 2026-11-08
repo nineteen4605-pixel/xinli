@@ -1,13 +1,13 @@
 /**
  * Ecosystem file for PM2 deployment
- * User request: "生成一份 ecosystem.config.js，让系统支持通过 PM2 进行守护运行，实现宕机自动重启"
+ * Uses CommonJS (.cjs) extension to guarantee compatibility with "type": "module" in package.json
  */
 module.exports = {
   apps: [
     {
-      name: "psych-system",
-      script: "npm",
-      args: "start",
+      name: "xl-backend",
+      script: "dist/server.cjs",
+      cwd: "./",
       env: {
         NODE_ENV: "production",
         PORT: 3000,
@@ -18,7 +18,7 @@ module.exports = {
       max_memory_restart: "1G",
       error_file: "./logs/err.log",
       out_file: "./logs/out.log",
-      log_date_format: "YYYY-MM-DD HH:mm Z",
+      log_date_format: "YYYY-MM-DD HH:mm:ss Z",
     },
   ],
 };

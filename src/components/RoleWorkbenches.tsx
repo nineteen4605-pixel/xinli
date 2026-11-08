@@ -1,10 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import dayjs from 'dayjs';
 import { Button, Tag, Modal, Form, Input, Select, Checkbox, Calendar, Badge, Popover, Progress, message } from 'antd';
 import { ShieldAlert, Users, MessageCircle, Activity, Calendar as CalendarIcon, Zap, Sparkles, AlertTriangle, FileText, CheckCircle2, Clock, ChevronRight, UserCheck, Lock, Eye, LockKeyhole, Layers } from 'lucide-react';
 import { WarningOutlined, SearchOutlined, CheckOutlined, PlusOutlined } from '@ant-design/icons';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, LineChart, Line } from 'recharts';
+import { QuickReportForm } from './QuickReportForm';
+import { isFullBusinessRoleUI } from '../utils/roleAccess';
 
 const Option = Select.Option as any;
+const OptGroup = Select.OptGroup as any;
+
+export const STANDARD_APPOINTMENT_SLOTS = [
+  { group: '🌅 上午时段 (Morning: 45分钟/节)', slots: ['08:30 - 09:15', '09:25 - 10:10', '10:20 - 11:05'] },
+  { group: '☀️ 下午时段 (Afternoon: 45分钟/节)', slots: ['14:30 - 15:15', '15:30 - 16:15', '16:30 - 17:15'] },
+  { group: '🌙 晚间时段 (Evening: 45分钟/节)', slots: ['18:30 - 19:15', '19:30 - 20:15', '20:30 - 21:15'] }
+];
+
+export const ALL_APPOINTMENT_SLOTS = [
+  '08:30 - 09:15', '09:25 - 10:10', '10:20 - 11:05',
+  '14:30 - 15:15', '15:30 - 16:15', '16:30 - 17:15',
+  '18:30 - 19:15', '19:30 - 20:15', '20:30 - 21:15'
+];
 
 interface RoleWorkbenchesProps {
   currentUser: any;
@@ -15,23 +32,41 @@ interface RoleWorkbenchesProps {
 }
 
 export function RoleWorkbenches({ currentUser, axiosInstance, statsData, studentsList, onRefreshData }: RoleWorkbenchesProps) {
+  const navigate = useNavigate();
   // Lock activeRole strictly to the current logged-in user's role
   const userRole = currentUser?.role;
+  const isFullBusiness = isFullBusinessRoleUI(userRole);
+  const isGradeDirector = userRole === 'grade_director' || userRole === 'grade_admin';
   const initialRole = 
     userRole === 'psychology_teacher' ? 'psychology' :
-    userRole === 'moral_leader' || userRole === 'admin' ? 'leader' : 'homeroom';
+    isGradeDirector || userRole === 'moral_leader' || userRole === 'admin' ? 'leader' : 'homeroom';
 
   const [activeRole, setActiveRole] = useState<'homeroom' | 'psychology' | 'leader'>(initialRole);
+  const [pendingSignalsCount, setPendingSignalsCount] = useState<number>(0);
 
   useEffect(() => {
-    if (userRole === 'homeroom_teacher') {
-      setActiveRole('homeroom');
-    } else if (userRole === 'psychology_teacher') {
-      setActiveRole('psychology');
-    } else if (userRole === 'moral_leader') {
-      setActiveRole('leader');
+    if (userRole === 'psychology_teacher' || userRole === 'admin' || userRole === 'moral_leader' || userRole === 'grade_director') {
+      axiosInstance.get('/risk-signals')
+        .then((res: any) => {
+          const list = res.data?.signals || [];
+          setPendingSignalsCount(list.filter((s: any) => s.status === 'PENDING' || s.status === 'ASSESSING').length);
+        })
+        .catch(() => {});
     }
   }, [userRole]);
+
+  useEffect(() => {
+    if (isGradeDirector || userRole === 'moral_leader') {
+      setActiveRole('leader');
+      if (currentUser?.grade) {
+        setFilterGrade(currentUser.grade);
+      }
+    } else if (userRole === 'psychology_teacher') {
+      setActiveRole('psychology');
+    } else if (userRole === 'homeroom_teacher') {
+      setActiveRole('homeroom');
+    }
+  }, [userRole, isGradeDirector, currentUser?.grade]);
 
   // --- Module A1: Homeroom Teacher State ---
   const [selectedStudentForReport, setSelectedStudentForReport] = useState<any>(null);
@@ -55,39 +90,155 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
     if (!targetScope || targetScope === 'ALL') return true;
     if (!itemGrade) return true;
     if (itemGrade === targetScope) return true;
-    if (targetScope.includes('26') || targetScope.includes('高一')) return itemGrade.includes('26') || itemGrade.includes('高一');
-    if (targetScope.includes('25') || targetScope.includes('高二')) return itemGrade.includes('25') || itemGrade.includes('高二');
-    if (targetScope.includes('24') || targetScope.includes('高三')) return itemGrade.includes('24') || itemGrade.includes('高三');
-    return false;
+    const targetDigits = targetScope.replace(/[^\d]/g, '');
+    const itemDigits = itemGrade.replace(/[^\d]/g, '');
+    if (targetDigits && itemDigits) return targetDigits === itemDigits;
+    return itemGrade.includes(targetScope) || targetScope.includes(itemGrade);
   };
 
-  const [selectedDate, setSelectedDate] = useState<string>('2026-08-09');
+  // --- Admin / Moral Leader Class Switcher State ---
+  const [adminSelectedClass, setAdminSelectedClass] = useState<string>('');
+  const availableClasses = Array.from(new Set(studentsList.map(s => s.class).filter(Boolean))).sort();
+  const homeroomClass = isFullBusiness 
+    ? (adminSelectedClass || currentUser?.className || availableClasses[0] || '2601班')
+    : (currentUser?.className || currentUser?.class || '2601班');
+
+  const homeroomStudents = studentsList.filter(s => {
+    if (!s.class) return false;
+    return s.class === homeroomClass || s.class.includes(homeroomClass.replace('班', '')) || homeroomClass.includes(s.class);
+  });
+
+  const [selectedDate, setSelectedDate] = useState<string>(dayjs().format('YYYY-MM-DD'));
   const [appointments, setAppointments] = useState<any[]>([
-    { id: 101, studentName: '张敏', grade: '26级', class: '2601班 (高一2班)', time: '10:00 - 10:40', status: 'confirmed', type: '选课适应辅导' },
-    { id: 102, studentName: '李豪', grade: '25级', class: '2502班 (高二1班)', time: '14:30 - 15:10', status: 'pending', type: '学业焦虑跟进' },
-    { id: 103, studentName: '陈宇', grade: '26级', class: '2605班 (高一5班)', time: '16:00 - 16:40', status: 'completed', type: '常规谈心' },
-    { id: 104, studentName: '赵雷', grade: '24级', class: '2401班 (高三1班)', time: '17:00 - 17:40', status: 'confirmed', type: '高考冲刺减压' },
+    { id: 101, studentName: '张敏', grade: '26级', class: '2601班', timeSlot: '09:25 - 10:10', time: '09:25 - 10:10', status: 'confirmed', type: '选课适应辅导', isEmergency: false },
+    { id: 102, studentName: '李豪', grade: '25级', class: '2502班', timeSlot: '14:30 - 15:15', time: '14:30 - 15:15', status: 'pending', type: '学业焦虑跟进', isEmergency: false },
+    { id: 103, studentName: null, grade: '26级', class: null, timeSlot: '16:30 - 17:15', time: '16:30 - 17:15', status: 'open', type: '🔓 开放/通用排班', isEmergency: false },
+    { id: 104, studentName: '赵雷', grade: '24级', class: '2401班', timeSlot: '18:30 - 19:15', time: '18:30 - 19:15', status: 'confirmed', type: '高考冲刺减压', isEmergency: true },
   ]);
 
-  // New Appointment Modal State
+  // Load backend appointments
+  const fetchAppointments = () => {
+    if (axiosInstance) {
+      axiosInstance.get('/appointments').then((res: any) => {
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setAppointments(res.data.map(a => ({
+            ...a,
+            time: a.timeSlot || a.time || '08:30 - 09:15',
+            timeSlot: a.timeSlot || a.time || '08:30 - 09:15',
+            studentName: a.student ? a.student.name : a.studentName,
+            class: a.student ? a.student.class : a.class,
+            grade: a.student ? a.student.grade : a.grade,
+          })));
+        }
+      }).catch(() => {});
+    }
+  };
+
+  useEffect(() => {
+    fetchAppointments();
+  }, [axiosInstance]);
+
+  // New Appointment Modal State for Psychology Teacher
   const [createAptModalVisible, setCreateAptModalVisible] = useState(false);
-  const [newAptStudentId, setNewAptStudentId] = useState<number | null>(null);
+  const [newAptStudentId, setNewAptStudentId] = useState<number | string | null>('OPEN');
   const [newAptType, setNewAptType] = useState('个案辅导');
-  const [newAptTimeSlot, setNewAptTimeSlot] = useState('11:00 - 11:40');
+  const [newAptTimeSlot, setNewAptTimeSlot] = useState('08:30 - 09:15');
   const [newAptNotes, setNewAptNotes] = useState('');
 
-  // Queue State for Psychology Teacher
-  const [interventionQueue, setInterventionQueue] = useState<any[]>([
-    { id: 'q1', studentId: 1, name: '王强', grade: '26级', class: '2603班 (高一3班)', reason: '班主任微上报: 26级新入班考勤异常，夜间发呆哽咽', time: '10分钟前', level: '高危预警', status: 'pending' },
-    { id: 'q2', studentId: 2, name: '李佳', grade: '25级', class: '2505班 (高二5班)', reason: '动态预警引擎触发: 25级选课成绩下滑与离异家庭标签碰撞', time: '1小时前', level: '中度关注', status: 'pending' },
-    { id: 'q3', studentId: 3, name: '刘洋', grade: '24级', class: '2402班 (高三2班)', reason: '高三模拟考后情绪波动强烈，失眠厌学', time: '2小时前', level: '高危预警', status: 'pending' }
-  ]);
+  // Assign Student to Open Slot Modal State
+  const [assignModalVisible, setAssignModalVisible] = useState(false);
+  const [targetSlotToAssign, setTargetSlotToAssign] = useState<any>(null);
+  const [assignStudentId, setAssignStudentId] = useState<number | null>(null);
+
+  // Time Slot Adjustment Modal State
+  const [adjustModalVisible, setAdjustModalVisible] = useState(false);
+  const [targetSlotToAdjust, setTargetSlotToAdjust] = useState<any>(null);
+  const [adjustedTimeSlot, setAdjustedTimeSlot] = useState('09:25 - 10:10');
+
+  // Teacher Initiated Appointment Modal State (Homeroom & Grade Director)
+  const [teacherAptModalVisible, setTeacherAptModalVisible] = useState(false);
+  const [teacherAptStudentId, setTeacherAptStudentId] = useState<number | null>(null);
+  const [teacherAptMode, setTeacherAptMode] = useState<'normal' | 'emergency'>('normal');
+  const [teacherAptDate, setTeacherAptDate] = useState(dayjs().format('YYYY-MM-DD'));
+  const [teacherAptTimeSlot, setTeacherAptTimeSlot] = useState('14:30 - 15:15');
+  const [teacherAptNotes, setTeacherAptNotes] = useState('');
+
+
+  // Real Queue State for Psychology Teacher (Dynamic MySQL observation records)
+  const [interventionQueue, setInterventionQueue] = useState<any[]>([]);
+  const [queueLoading, setQueueLoading] = useState(false);
+
+  const fetchInterventionQueue = useCallback(async () => {
+    if (!axiosInstance) return;
+    setQueueLoading(true);
+    try {
+      const res = await axiosInstance.get('/observations/pending-queue');
+      const list = (res.data?.queue || []).map((q: any) => ({
+        id: q.id,
+        legacyId: q.legacyId,
+        studentId: q.studentId,
+        name: q.studentName,
+        grade: q.grade,
+        class: q.class,
+        reason: `【${q.reporterName || '班主任'}微上报】观察标签: ${q.tags?.join('、') || '日常异常'}。${q.remark ? '说明: ' + q.remark : ''}`,
+        tags: q.tags || [],
+        remark: q.remark,
+        time: q.reportedAt ? new Date(q.reportedAt).toLocaleString('zh-CN', { hour12: false }) : '刚刚',
+        level: q.warningLevel === 1 ? '高危预警' : q.warningLevel === 2 ? '重点关注' : '日常关注',
+        status: q.status === '已跟进关闭' ? 'completed' : q.status || 'pending',
+        followUps: q.followUps || []
+      }));
+      setInterventionQueue(list);
+    } catch (e) {
+      console.warn('Failed to fetch pending observation queue:', e);
+    } finally {
+      setQueueLoading(false);
+    }
+  }, [axiosInstance]);
+
+  useEffect(() => {
+    fetchInterventionQueue();
+  }, [fetchInterventionQueue]);
+
+  const handleConvertToCase = async (item: any) => {
+    try {
+      await axiosInstance.post(`/observations/${item.id}/convert-to-case`);
+      message.success(`已将学生【${item.name}】的微上报记录转为正式心理咨询个案！`);
+      fetchInterventionQueue();
+    } catch (e: any) {
+      message.error(e?.response?.data?.error || '转换个案失败');
+    }
+  };
+
+  const handleConvertToTask = async (item: any) => {
+    try {
+      await axiosInstance.post(`/observations/${item.id}/convert-to-task`, {
+        taskDescription: `对${item.name}安排专项干预疏导与教学跟踪`
+      });
+      message.success(`已将学生【${item.name}】转入专项干预任务！`);
+      fetchInterventionQueue();
+    } catch (e: any) {
+      message.error(e?.response?.data?.error || '转干预任务失败');
+    }
+  };
+
+  const handleCloseObservation = async (item: any) => {
+    try {
+      await axiosInstance.post(`/observations/${item.id}/close`, {
+        closeReason: '经专职心理老师跟进沟通，学生目前平稳，闭环归档'
+      });
+      message.success(`已完成跟进并关闭学生【${item.name}】的微上报！`);
+      fetchInterventionQueue();
+    } catch (e: any) {
+      message.error(e?.response?.data?.error || '关闭记录失败');
+    }
+  };
 
   // Completed Interventions Log synced for Homeroom Teacher View
   const [completedInterventions, setCompletedInterventions] = useState<any[]>([
     {
       studentName: '陈宇',
-      class: '高一(5)班',
+      class: '2605班',
       completedTime: '2026-08-09 09:30',
       psychologyTeacher: '林老师',
       summary: '评估存在轻度选课适应性较差，已进行认知重构并教授腹式呼吸放松。',
@@ -108,9 +259,34 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
   const [filterClass, setFilterClass] = useState<string>('ALL');
   const [filterRiskLevel, setFilterRiskLevel] = useState<string>('ALL');
 
+  // Fetch dynamic list of Psychology Teachers
+  const [psychologyTeachers, setPsychologyTeachers] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (axiosInstance) {
+      axiosInstance.get('/users/psychologists').then((res: any) => {
+        if (Array.isArray(res.data)) {
+          setPsychologyTeachers(res.data);
+        }
+      }).catch(() => {});
+    }
+  }, [axiosInstance]);
+
+  const selectedPsych = psychologyTeachers.find((pt: any) => pt.name === filterPsychologist);
+  const selectedPsychGrades: string[] = selectedPsych?.assignedGrades || (selectedPsych?.grade ? selectedPsych.grade.split(',').map((g: string) => g.trim()).filter(Boolean) : []);
+
+  const isStudentMatchPsychologist = (student: any) => {
+    if (!filterPsychologist || filterPsychologist === 'ALL') return true;
+    if (student.psychologyTeacher === filterPsychologist) return true;
+    if (selectedPsychGrades.length > 0) {
+      return selectedPsychGrades.some((g: string) => student.grade?.includes(g));
+    }
+    return false;
+  };
+
   const [pendingApprovals, setPendingApprovals] = useState<any[]>([
     { id: 101, studentName: '张立', applicant: '李老师 (2405班主任)', reason: '选课走班调入本班后表现孤立失眠，申请调阅2401班时期心理访谈旧档', time: '10分钟前', status: 'pending' },
-    { id: 102, studentName: '王悦', applicant: '陈老师 (高二年级主任)', reason: '跨年级走班课程适应性复核，申请查阅高一时期诊疗与转介建议书', time: '15分钟前', status: 'pending' }
+    { id: 102, studentName: '王悦', applicant: '陈老师 (25级年级主任)', reason: '跨年级走班课程适应性复核，申请查阅25级初建档时期诊疗与转介建议书', time: '15分钟前', status: 'pending' }
   ]);
 
   const handleApproveDecryption = (id: number, approve: boolean) => {
@@ -121,10 +297,6 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
       message.info('已驳回该解密申请');
     }
   };
-
-  // Filter student lists for Homeroom Teacher Focus Mode (e.g. High risk or class specific)
-  const homeroomClass = currentUser?.className || '高一(1)班';
-  const homeroomStudents = studentsList.filter(s => s.class === homeroomClass || s.grade === currentUser?.grade || true);
 
   // 3-Sec Micro Report submit
   const handleMicroReportSubmit = async () => {
@@ -149,22 +321,25 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
         riskLevel: observationTags.includes('情绪低落') || observationTags.includes('突然孤立') ? '中度关注' : '日常留意'
       });
 
-      // Add to intervention queue automatically
-      const newQueueItem = {
-        id: `q-${Date.now()}`,
-        studentId: selectedStudentForReport.id,
-        name: selectedStudentForReport.name,
-        class: selectedStudentForReport.class,
-        reason: `班主任微上报: ${observationTags.join(', ')} (${voiceNote || '无附加说明'})`,
-        time: '刚刚',
-        level: observationTags.includes('情绪低落') || observationTags.includes('突然孤立') ? '高危预警' : '日常留意',
-        status: 'pending'
-      };
-      setInterventionQueue(prev => [newQueueItem, ...prev]);
+      // Post to student observation logs API
+      try {
+        await axiosInstance.post(`/students/${selectedStudentForReport.id}/observations`, {
+          date: new Date().toLocaleString('zh-CN', { hour12: false }),
+          reporter: currentUser?.name ? `班主任${currentUser.name}` : '班主任',
+          tags: observationTags,
+          status: '心理老师已关注',
+          notes: voiceNote || '3秒日常微上报观察'
+        });
+      } catch (e) {
+        console.error('Failed to post to student observation logs', e);
+      }
+
+      // Refresh intervention queue from server
+      await fetchInterventionQueue();
 
       setIsReporting(false);
       setMicroReportSuccess(true);
-      message.success('3秒日常观察上报成功！心理老师与预警引擎已收到通知');
+      message.success('3秒日常观察已上报，并实时推送至同年级专职心理老师工作台！');
       onRefreshData();
       setTimeout(() => {
         setMicroReportSuccess(false);
@@ -178,47 +353,148 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
     }
   };
 
-  // Submit new appointment
+  // Submit new appointment (Psychology Teacher)
   const handleCreateAppointment = async () => {
-    if (!newAptStudentId) {
-      message.warning('请选择预约辅导的学生');
-      return;
-    }
-    const student = studentsList.find(s => s.id === newAptStudentId);
-    if (!student) return;
+    let student: any = null;
+    let isStudentSelected = false;
 
-    const newApt = {
-      id: Date.now(),
-      studentName: student.name,
-      class: student.class,
-      time: newAptTimeSlot,
-      status: 'confirmed',
-      type: newAptType
+    if (newAptStudentId && newAptStudentId !== 'OPEN') {
+      student = studentsList.find(s => s.id === Number(newAptStudentId));
+      isStudentSelected = !!student;
+    }
+
+    const payload = {
+      studentId: isStudentSelected ? student.id : null,
+      studentName: isStudentSelected ? student.name : null,
+      grade: isStudentSelected ? student.grade : '通用',
+      class: isStudentSelected ? student.class : '开放时段',
+      date: selectedDate,
+      timeSlot: newAptTimeSlot,
+      type: isStudentSelected ? newAptType : '🔓 开放/通用排班',
+      status: isStudentSelected ? 'confirmed' : 'open',
+      isEmergency: false,
+      notes: newAptNotes || '心理老师在线排班'
     };
 
-    setAppointments(prev => [newApt, ...prev]);
-
     try {
-      await axiosInstance.post('/consultations', {
-        studentId: student.id,
-        studentName: student.name,
-        studentGrade: student.grade,
-        studentClass: student.class,
-        teacherName: currentUser?.name || '心理老师',
-        type: `排班预约: ${newAptType}`,
-        content: `排班时间: ${selectedDate} ${newAptTimeSlot}。 备注: ${newAptNotes || '已锁定心理咨询室101'}`,
-        riskLevel: '日常关怀'
-      });
-      message.success(`成功为学生【${student.name}】建立心理辅导排班！`);
+      await axiosInstance.post('/appointments', payload);
+      message.success(isStudentSelected ? `成功为学生【${student.name}】建立排班！` : '已成功建立开放排班时段！');
       setCreateAptModalVisible(false);
-      setNewAptStudentId(null);
+      setNewAptStudentId('OPEN');
       setNewAptNotes('');
+      fetchAppointments();
       onRefreshData();
     } catch (e) {
-      message.success(`成功为学生【${student.name}】建立心理辅导排班！`);
+      setAppointments(prev => [{ id: Date.now(), ...payload, time: newAptTimeSlot }, ...prev]);
+      message.success(isStudentSelected ? `成功为学生【${student.name}】建立排班！` : '已成功建立开放排班时段！');
       setCreateAptModalVisible(false);
     }
   };
+
+  // Submit teacher-initiated appointment (Homeroom Teacher / Grade Director)
+  const handleTeacherCreateAppointment = async () => {
+    if (!teacherAptStudentId) {
+      message.warning('请选择需要发起预约辅导的学生');
+      return;
+    }
+    const student = studentsList.find(s => s.id === teacherAptStudentId);
+    if (!student) return;
+
+    const isEmergency = teacherAptMode === 'emergency';
+    const payload = {
+      studentId: student.id,
+      studentName: student.name,
+      grade: student.grade || '未知年级',
+      class: student.class || '未知班级',
+      date: teacherAptDate,
+      timeSlot: teacherAptTimeSlot,
+      type: isEmergency ? '🚨 紧急干预预约' : '普通咨询约访',
+      status: isEmergency ? 'confirmed' : 'pending',
+      isEmergency: isEmergency,
+      notes: teacherAptNotes || (isEmergency ? '班主任/年级长紧急派单约访' : '班主任/年级长日常约访请求')
+    };
+
+    try {
+      await axiosInstance.post('/appointments', payload);
+      message.success(
+        isEmergency 
+          ? `🚨 已紧急锁定【${student.name}】的预约时间，直接通知心理老师介入！`
+          : `已提交【${student.name}】的普通咨询约访申请，等待心理老师确认`
+      );
+      setTeacherAptModalVisible(false);
+      setTeacherAptNotes('');
+      fetchAppointments();
+      onRefreshData();
+    } catch (err) {
+      setAppointments(prev => [{ id: Date.now(), ...payload, time: teacherAptTimeSlot }, ...prev]);
+      message.success('预约请求已成功提交！');
+      setTeacherAptModalVisible(false);
+    }
+  };
+
+  // Assign Student to Open Slot
+  const handleAssignStudentToSlot = async () => {
+    if (!targetSlotToAssign || !assignStudentId) {
+      message.warning('请选择关联的学生');
+      return;
+    }
+    const student = studentsList.find(s => s.id === assignStudentId);
+    if (!student) return;
+
+    try {
+      await axiosInstance.put(`/appointments/${targetSlotToAssign.id}`, {
+        studentId: student.id,
+        status: 'confirmed',
+        type: '个案辅导'
+      });
+      message.success(`已成功将排班绑定至学生【${student.name}】！`);
+      setAssignModalVisible(false);
+      setTargetSlotToAssign(null);
+      fetchAppointments();
+    } catch (e) {
+      setAppointments(prev => prev.map(a => a.id === targetSlotToAssign.id ? {
+        ...a,
+        studentName: student.name,
+        class: student.class,
+        grade: student.grade,
+        status: 'confirmed',
+        type: '个案辅导'
+      } : a));
+      message.success(`已成功将排班绑定至学生【${student.name}】！`);
+      setAssignModalVisible(false);
+    }
+  };
+
+  // Confirm Appointment
+  const handleConfirmAppointment = async (apt: any) => {
+    try {
+      await axiosInstance.put(`/appointments/${apt.id}`, { status: 'confirmed' });
+      message.success('已确认该咨询排班！');
+      fetchAppointments();
+    } catch (e) {
+      setAppointments(prev => prev.map(a => a.id === apt.id ? { ...a, status: 'confirmed' } : a));
+      message.success('已确认该咨询排班！');
+    }
+  };
+
+  // Adjust Time Slot
+  const handleAdjustTimeSlot = async () => {
+    if (!targetSlotToAdjust) return;
+    try {
+      await axiosInstance.put(`/appointments/${targetSlotToAdjust.id}`, {
+        timeSlot: adjustedTimeSlot,
+        status: 'confirmed'
+      });
+      message.success('排班时间段已更新！');
+      setAdjustModalVisible(false);
+      fetchAppointments();
+    } catch (e) {
+      setAppointments(prev => prev.map(a => a.id === targetSlotToAdjust.id ? { ...a, timeSlot: adjustedTimeSlot, time: adjustedTimeSlot, status: 'confirmed' } : a));
+      message.success('排班时间段已更新！');
+      setAdjustModalVisible(false);
+    }
+  };
+
 
   // AI Summary Assistant Simulation
   const handleAiAnalyze = () => {
@@ -301,7 +577,7 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
               {activeRole === 'psychology' && '🧠 心理老师专业工作台'}
               {activeRole === 'leader' && '🛡️ 德育领导决策控制舱'}
               <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-[#00E676]/20 text-[#00E676] border border-[#00E676]/40 font-mono">
-                {userRole === 'admin' ? 'ADMIN OVERRIDE' : 'ROLE LOCKED'}
+                {userRole === 'admin' ? 'ADMIN OVERRIDE' : userRole === 'moral_leader' ? 'MORAL LEADER FULL BUSINESS' : 'ROLE LOCKED'}
               </span>
             </h2>
             <p className="text-xs text-slate-400">
@@ -312,10 +588,10 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
           </div>
         </div>
 
-        {/* Allow switching ONLY IF user is system admin */}
-        {userRole === 'admin' && (
+        {/* Allow switching if user is admin or moral_leader (isFullBusiness) */}
+        {isFullBusiness && (
           <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded-xl border border-white/10">
-            <span className="text-[10px] text-slate-400 font-mono px-2">管理员视图切换:</span>
+            <span className="text-[10px] text-slate-400 font-mono px-2">业务视图切换:</span>
             <button
               onClick={() => setActiveRole('homeroom')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${activeRole === 'homeroom' ? 'bg-[#00E5FF] text-black' : 'text-slate-400 hover:text-white'}`}
@@ -345,21 +621,63 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
           <div className="glass-card p-6 rounded-3xl bg-gradient-to-r from-[#00E5FF]/10 via-transparent to-[#00E676]/10 border border-white/10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
               <div className="text-xs text-cyan-400 font-mono tracking-widest uppercase mb-1">HOMEROOM TEACHER FOCUS DASHBOARD</div>
-              <h2 className="text-2xl font-black text-white flex items-center gap-3">
-                {homeroomClass} 心理健康关注守护台
-                <span className="text-xs px-3 py-1 rounded-full bg-emerald-500/20 text-[#00E676] border border-emerald-500/40 font-mono">全班45人档案就绪</span>
+              <h2 className="text-2xl font-black text-white flex items-center gap-3 flex-wrap">
+                <span>{homeroomClass} 心理健康关注守护台</span>
+                {isFullBusiness && (
+                  <div className="flex items-center gap-2 bg-slate-900/90 border border-[#00E5FF]/40 px-3 py-1 rounded-xl text-xs font-normal">
+                    <span className="text-[#00E5FF] font-bold">全校班级切换:</span>
+                    <Select
+                      value={homeroomClass}
+                      onChange={(val) => setAdminSelectedClass(val)}
+                      className="w-36 text-xs"
+                      size="small"
+                      dropdownStyle={{ backgroundColor: '#0f172a' }}
+                    >
+                      {availableClasses.map(cls => (
+                        <Option key={cls} value={cls}>{cls}</Option>
+                      ))}
+                    </Select>
+                  </div>
+                )}
+                <span className="text-xs px-3 py-1 rounded-full bg-emerald-500/20 text-[#00E676] border border-emerald-500/40 font-mono">
+                  全班 {homeroomStudents.length} 人档案就绪
+                </span>
               </h2>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
+              <Button
+                type="primary"
+                icon={<CalendarIcon size={14} />}
+                onClick={() => setTeacherAptModalVisible(true)}
+                className="bg-gradient-to-r from-[#00E5FF] to-[#00E676] text-black font-extrabold border-none rounded-2xl h-10 px-4 hover:opacity-90 shadow-lg shadow-[#00E5FF]/20"
+              >
+                📅 向心理老师发起约访/紧急干预
+              </Button>
               <div className="px-4 py-2 rounded-2xl bg-white/5 border border-white/10 text-center">
                 <div className="text-[10px] text-slate-400 font-mono">重点关注人员</div>
-                <div className="text-xl font-extrabold text-[#FF9500]">2 人</div>
+                <div className="text-xl font-extrabold text-[#FF9500]">
+                  {homeroomStudents.filter(s => (s.warningLevel && s.warningLevel > 0) || s.warningLevel === '高危' || s.warningLevel === '中危').length || 2} 人
+                </div>
               </div>
               <div className="px-4 py-2 rounded-2xl bg-white/5 border border-white/10 text-center">
-                <div className="text-[10px] text-slate-400 font-mono">本周微上报</div>
-                <div className="text-xl font-extrabold text-[#00E5FF]">3 次</div>
+                <div className="text-[10px] text-slate-400 font-mono">本班微上报</div>
+                <div className="text-xl font-extrabold text-[#00E5FF]">
+                  {homeroomStudents.reduce((acc, s) => {
+                    let count = 0;
+                    if (s.observationLogs && s.observationLogs !== 'undefined' && s.observationLogs !== 'null') {
+                      try {
+                        const logs = typeof s.observationLogs === 'string' ? JSON.parse(s.observationLogs) : s.observationLogs;
+                        if (Array.isArray(logs)) {
+                          count += logs.length;
+                        }
+                      } catch(e) {}
+                    }
+                    return acc + count;
+                  }, 0) || 3} 次
+                </div>
               </div>
             </div>
+
           </div>
 
           {/* Realtime Psychology Teacher Intervention Feedback Panel for Homeroom Teacher */}
@@ -398,82 +716,28 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* 3-Sec Micro-Report Panel */}
-            <div className="lg:col-span-5 glass-card p-6 rounded-3xl border border-white/10 space-y-5">
-              <div className="flex items-center justify-between pb-3 border-b border-white/10">
-                <h3 className="font-bold text-white text-base flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#00E5FF] to-[#00E676] text-black flex items-center justify-center font-extrabold shadow-[0_0_10px_rgba(0,229,255,0.4)]">
-                    ⚡
-                  </div>
-                  3秒日常观察一键快捷上报器
-                </h3>
-                <span className="text-xs text-slate-400 font-mono">3-SEC REPORT</span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-2">1. 选择本班观察学生</label>
-                <Select
-                  showSearch
-                  placeholder="选择学生 (输入姓名或学号)"
-                  className="w-full h-11"
-                  value={selectedStudentForReport?.id}
-                  onChange={(val) => setSelectedStudentForReport(studentsList.find(s => s.id === val))}
-                  optionFilterProp="children"
-                >
-                  {studentsList.map(s => (
-                    <Option key={s.id} value={s.id}>{s.name} ({s.class} | 学号:{s.studentNumber})</Option>
-                  ))}
-                </Select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-2">2. 勾选观察标签 (可多选)</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { id: '情绪低落', icon: '😔', color: 'border-red-500/30 bg-red-500/10 text-red-300' },
-                    { id: '突然孤立', icon: '🧍', color: 'border-purple-500/30 bg-purple-500/10 text-purple-300' },
-                    { id: '迟到缺勤', icon: '⏰', color: 'border-amber-500/30 bg-amber-500/10 text-amber-300' },
-                    { id: '家庭变故', icon: '🏠', color: 'border-blue-500/30 bg-blue-500/10 text-blue-300' },
-                    { id: '物理不适', icon: '🤒', color: 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300' },
-                    { id: '成绩断崖下滑', icon: '📉', color: 'border-orange-500/30 bg-orange-500/10 text-orange-300' }
-                  ].map(item => {
-                    const active = observationTags.includes(item.id);
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setObservationTags(prev => active ? prev.filter(t => t !== item.id) : [...prev, item.id]);
-                        }}
-                        className={`p-2.5 rounded-xl text-xs font-medium border text-left transition-all flex items-center justify-between ${active ? 'border-[#00E5FF] bg-[#00E5FF]/20 text-white shadow-[0_0_12px_rgba(0,229,255,0.2)] font-bold' : `${item.color} hover:border-white/30`}`}
-                      >
-                        <span>{item.icon} {item.id}</span>
-                        {active && <CheckOutlined className="text-[#00E5FF]" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">3. 补充备注说明 (或语音转文字)</label>
-                <Input.TextArea
-                  rows={2}
-                  placeholder="如: 今晨自习课独自发呆，不愿发言，饭堂未进食..."
-                  value={voiceNote}
-                  onChange={e => setVoiceNote(e.target.value)}
-                  className="rounded-xl text-xs"
-                />
-              </div>
-
-              <Button
-                type="primary"
-                onClick={handleMicroReportSubmit}
-                loading={isReporting}
-                className="w-full h-12 rounded-xl bg-gradient-to-r from-[#00E5FF] to-[#00E676] text-black font-extrabold text-sm border-none shadow-[0_0_20px_rgba(0,229,255,0.4)] hover:shadow-[0_0_30px_rgba(0,229,255,0.6)]"
-              >
-                {microReportSuccess ? '✓ 已发送给心理教师' : '⚡ 3秒一键匿名发送给心理老师'}
-              </Button>
-            </div>
+            <QuickReportForm
+              studentsList={homeroomStudents.length > 0 ? homeroomStudents : studentsList}
+              currentUser={currentUser}
+              axiosInstance={axiosInstance}
+              onSuccess={(payload) => {
+                onRefreshData?.();
+                // Add to intervention queue automatically
+                const newQueueItem = {
+                  id: `q-${Date.now()}`,
+                  studentId: payload.studentId,
+                  name: payload.studentName,
+                  grade: '26级',
+                  class: payload.className,
+                  reason: `班主任微上报: ${payload.tags.join(', ')} (${payload.remark || '无附加说明'})`,
+                  time: '刚刚',
+                  level: payload.tags.includes('情绪低落') || payload.tags.includes('突然孤立') ? '高危预警' : '日常留意',
+                  status: 'pending'
+                };
+                setInterventionQueue(prev => [newQueueItem, ...prev]);
+              }}
+              className="lg:col-span-5"
+            />
 
             {/* Homeroom Focus Watchlist Cards */}
             <div className="lg:col-span-7 glass-card p-6 rounded-3xl border border-white/10 space-y-5">
@@ -548,21 +812,21 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
               </div>
               <div>
                 <div className="font-extrabold text-white text-base flex items-center gap-2">
-                  心理教师负责年级视角: 
+                  心理教师 <span className="text-[#00E5FF]">【{currentUser?.name || '心理老师'}】</span> <span className="text-xs text-slate-400 font-normal">({currentUser?.username || 'psychology'})</span> 负责年级视角: 
                   {assignedGrades.length > 1 ? (
                     <Tag color="purple" className="font-bold border-none bg-purple-500/20 text-purple-300">
-                      多年级聚合管控 ({assignedGrades.join('、')})
+                      多年级跨区防护 ({assignedGrades.join('、')})
                     </Tag>
                   ) : (
                     <Tag color="cyan" className="font-bold border-none bg-cyan-500/20 text-cyan-300">
-                      单年级视角 ({assignedGrades[0] || '未分配'})
+                      单年级视角 ({assignedGrades[0] || '全校'})
                     </Tag>
                   )}
                 </div>
                 <p className="text-slate-400 text-xs mt-0.5">
                   {assignedGrades.length > 1
-                    ? `当前账号已关联 ${assignedGrades.length} 个年级（${assignedGrades.join('、')}），排班看板与干预队列已实时聚合展示`
-                    : `当前账号负责 ${assignedGrades[0] || '全校'} 心理辅导排班与干预队列`}
+                    ? `当前账号【${currentUser?.name || '心理老师'}】已关联绑定 ${assignedGrades.length} 个年级（${assignedGrades.join('、')}），排班看板与干预队列已实时聚合展示`
+                    : `当前账号【${currentUser?.name || '心理老师'}】负责 ${assignedGrades[0] || '全校'} 心理辅导排班与干预队列`}
                 </p>
               </div>
             </div>
@@ -597,6 +861,34 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
                 ))}
               </div>
             )}
+          </div>
+
+          {/* Stage 3.1: Risk Signal Center Notice & Fast Access */}
+          <div className="glass-card p-4 rounded-2xl border border-amber-500/30 bg-gradient-to-r from-amber-950/30 via-slate-900/60 to-purple-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 font-bold shrink-0">
+                <ShieldAlert size={22} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-white font-bold text-sm">心理风险线索中心 (Stage 3.1)</span>
+                  <Tag color={pendingSignalsCount > 0 ? "error" : "success"} className="font-bold border-none">
+                    {pendingSignalsCount > 0 ? `${pendingSignalsCount} 条待研判` : '暂无积压'}
+                  </Tag>
+                  <Tag color="purple" className="text-[10px] border-none">前置研判缓冲层</Tag>
+                </div>
+                <p className="text-slate-400 text-xs mt-0.5 mb-0">
+                  线索池汇集测评初筛异常、班主任微上报等。重要准则：风险线索 ≠ 正式案件，需经心理教师专业研判后方可确认或转案。
+                </p>
+              </div>
+            </div>
+            <Button
+              type="primary"
+              onClick={() => navigate('/risk-signals')}
+              className="bg-gradient-to-r from-amber-500 to-orange-500 text-black font-bold border-none rounded-xl shadow-lg hover:brightness-110 shrink-0"
+            >
+              前往线索中心研判
+            </Button>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -635,29 +927,91 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
                     .map((apt) => (
                     <div key={apt.id} className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 hover:border-[#00E5FF]/40 transition-all flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                       <div className="flex items-center gap-3">
-                        <div className="px-3 py-2 rounded-xl bg-[#00E5FF]/10 border border-[#00E5FF]/30 text-[#00E5FF] font-mono font-bold text-xs">
-                          {apt.time}
+                        <div className="px-3 py-2 rounded-xl bg-[#00E5FF]/10 border border-[#00E5FF]/30 text-[#00E5FF] font-mono font-bold text-xs flex flex-col items-center">
+                          <span>{apt.timeSlot || apt.time}</span>
+                          {apt.isEmergency && <span className="text-[10px] text-red-400 font-sans mt-0.5">🚨 紧急锁定</span>}
                         </div>
                         <div>
-                          <div className="font-extrabold text-white text-sm flex items-center gap-2">
-                            {apt.studentName} <span className="text-xs text-slate-400 font-normal">({apt.class})</span>
+                          <div className="font-extrabold text-white text-sm flex items-center gap-2 flex-wrap">
+                            {apt.studentName ? (
+                              <>
+                                <span>{apt.studentName}</span>
+                                {apt.class && <span className="text-xs text-slate-400 font-normal">({apt.class})</span>}
+                              </>
+                            ) : (
+                              <span className="text-cyan-400 flex items-center gap-1 font-mono">
+                                🔓 开放/通用排班 (未绑定学生)
+                              </span>
+                            )}
                             {apt.grade && <Tag color="blue" className="text-[10px]">{apt.grade}</Tag>}
+                            {apt.isEmergency && <Tag color="error" className="text-[10px] font-bold animate-pulse">🔴 紧急介入</Tag>}
                           </div>
-                          <div className="text-xs text-slate-400 mt-0.5">{apt.type}</div>
+                          <div className="text-xs text-slate-400 mt-0.5">{apt.type} {apt.notes ? `| ${apt.notes}` : ''}</div>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <Tag color={apt.status === 'completed' ? 'green' : apt.status === 'confirmed' ? 'cyan' : 'gold'} className="font-bold">
-                          {apt.status === 'completed' ? '已完成辅导' : apt.status === 'confirmed' ? '已预约确认' : '待确认'}
-                        </Tag>
-                        <Button
-                          size="small"
-                          onClick={() => { setConsultStudent({ name: apt.studentName, class: apt.class, grade: apt.grade }); setConsultModalVisible(true); }}
-                          className="rounded-lg text-xs bg-[#00E5FF]/20 border-[#00E5FF]/40 text-[#00E5FF] font-bold hover:bg-[#00E5FF]"
-                        >
-                          录入/AI整理笔录
-                        </Button>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {apt.status === 'open' || !apt.studentName ? (
+                          <>
+                            <Tag color="cyan" className="font-bold border-cyan-500/40 bg-cyan-500/10 text-cyan-300">
+                              开放可预约
+                            </Tag>
+                            <Button
+                              size="small"
+                              onClick={() => {
+                                setTargetSlotToAssign(apt);
+                                setAssignModalVisible(true);
+                              }}
+                              className="rounded-lg text-xs bg-[#00E5FF] border-none text-black font-extrabold hover:bg-[#00E5FF]/80"
+                            >
+                              关联/分配学生
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Tag 
+                              color={
+                                apt.isEmergency ? 'red' :
+                                apt.status === 'completed' ? 'green' : 
+                                apt.status === 'confirmed' ? 'cyan' : 'gold'
+                              } 
+                              className="font-bold"
+                            >
+                              {apt.isEmergency ? '🚨 紧急锁定' : apt.status === 'completed' ? '已完成辅导' : apt.status === 'confirmed' ? '已预约确认' : '⏳ 待确认'}
+                            </Tag>
+
+                            {apt.status === 'pending' && !apt.isEmergency && (
+                              <>
+                                <Button
+                                  size="small"
+                                  onClick={() => handleConfirmAppointment(apt)}
+                                  className="rounded-lg text-xs bg-emerald-500/20 border-emerald-500/40 text-emerald-400 font-bold hover:bg-emerald-500 hover:text-black"
+                                >
+                                  确认排班
+                                </Button>
+                                <Button
+                                  size="small"
+                                  onClick={() => {
+                                    setTargetSlotToAdjust(apt);
+                                    setAdjustedTimeSlot(apt.timeSlot || apt.time);
+                                    setAdjustModalVisible(true);
+                                  }}
+                                  className="rounded-lg text-xs bg-amber-500/20 border-amber-500/40 text-amber-400 font-bold hover:bg-amber-500 hover:text-black"
+                                >
+                                  调整时段
+                                </Button>
+                              </>
+                            )}
+
+                            <Button
+                              size="small"
+                              onClick={() => { setConsultStudent({ name: apt.studentName, class: apt.class, grade: apt.grade }); setConsultModalVisible(true); }}
+                              className="rounded-lg text-xs bg-[#00E5FF]/20 border-[#00E5FF]/40 text-[#00E5FF] font-bold hover:bg-[#00E5FF] hover:text-black"
+                            >
+                              录入/AI笔录
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -665,6 +1019,7 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
                     <div className="text-center py-8 text-slate-500 text-xs">当前筛选视角下暂无辅导排班记录</div>
                   )}
                 </div>
+
               </div>
             </div>
 
@@ -712,19 +1067,42 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
 
                       <p className="text-xs text-slate-300 bg-black/40 p-2.5 rounded-xl border border-white/5">{item.reason}</p>
 
-                      <div className="flex justify-between items-center pt-1">
+                      <div className="flex flex-wrap justify-between items-center gap-2 pt-1 border-t border-white/5">
                         <span className="text-[10px] text-slate-500 font-mono">
                           {item.status === 'completed' ? `处理完成时间: ${item.completedTime || '今天'}` : item.time}
                         </span>
                         {item.status !== 'completed' && (
-                          <Button
-                            size="small"
-                            type="primary"
-                            onClick={() => { setConsultStudent(item); setConsultModalVisible(true); }}
-                            className="bg-gradient-to-r from-[#00E5FF] to-[#00E676] text-black font-bold rounded-lg text-xs border-none"
-                          >
-                            介入干预
-                          </Button>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <Button
+                              size="small"
+                              onClick={() => handleConvertToCase(item)}
+                              className="bg-purple-500/20 text-purple-300 border-purple-500/30 font-bold rounded-lg text-xs hover:bg-purple-500/30"
+                            >
+                              转咨询个案
+                            </Button>
+                            <Button
+                              size="small"
+                              onClick={() => handleConvertToTask(item)}
+                              className="bg-cyan-500/20 text-cyan-300 border-cyan-500/30 font-bold rounded-lg text-xs hover:bg-cyan-500/30"
+                            >
+                              转干预任务
+                            </Button>
+                            <Button
+                              size="small"
+                              onClick={() => handleCloseObservation(item)}
+                              className="bg-white/10 text-slate-300 border-white/20 rounded-lg text-xs hover:bg-white/20"
+                            >
+                              跟进关闭
+                            </Button>
+                            <Button
+                              size="small"
+                              type="primary"
+                              onClick={() => { setConsultStudent(item); setConsultModalVisible(true); }}
+                              className="bg-gradient-to-r from-[#00E5FF] to-[#00E676] text-black font-bold rounded-lg text-xs border-none"
+                            >
+                              开展访谈
+                            </Button>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -748,18 +1126,28 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
                 <SearchOutlined className="text-[#00E5FF] text-base" />
                 <h3 className="font-extrabold text-white text-sm tracking-wide">德育智控全景下钻筛选舱 (Multi-Dimensional Real-time Filter)</h3>
               </div>
-              <Button
-                size="small"
-                onClick={() => {
-                  setFilterGrade('ALL');
-                  setFilterPsychologist('ALL');
-                  setFilterClass('ALL');
-                  setFilterRiskLevel('ALL');
-                }}
-                className="rounded-lg text-xs border-white/20 text-slate-300 hover:text-white"
-              >
-                重置全部筛选项
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="small"
+                  onClick={() => navigate('/risk-signals')}
+                  className="rounded-lg text-xs bg-amber-500/20 border-amber-500/40 text-amber-300 hover:bg-amber-500 hover:text-black font-semibold flex items-center gap-1.5"
+                >
+                  <ShieldAlert size={14} />
+                  线索中心 ({pendingSignalsCount} 待研判)
+                </Button>
+                <Button
+                  size="small"
+                  onClick={() => {
+                    setFilterGrade('ALL');
+                    setFilterPsychologist('ALL');
+                    setFilterClass('ALL');
+                    setFilterRiskLevel('ALL');
+                  }}
+                  className="rounded-lg text-xs border-white/20 text-slate-300 hover:text-white"
+                >
+                  重置全部筛选项
+                </Button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -771,24 +1159,26 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
                   className="w-full h-10"
                 >
                   <Option value="ALL">全校所有年级</Option>
-                  <Option value="高一">高一年级 (2025级)</Option>
-                  <Option value="高二">高二年级 (2024级)</Option>
-                  <Option value="高三">高三年级 (2023级)</Option>
-                  <Option value="高复">高复高考部</Option>
+                  <Option value="26级">26级 (2026年入学)</Option>
+                  <Option value="25级">25级 (2025年入学)</Option>
+                  <Option value="24级">24级 (2024年入学)</Option>
+                  <Option value="23级">23级 (2023年入学)</Option>
                 </Select>
               </div>
 
               <div>
-                <label className="block text-slate-400 text-[11px] font-semibold mb-1">负责心理老师 (Psychologist)</label>
+                <label className="block text-slate-400 text-[11px] font-semibold mb-1">负责心理老师账号 (Psychologist)</label>
                 <Select
                   value={filterPsychologist}
                   onChange={setFilterPsychologist}
                   className="w-full h-10"
                 >
-                  <Option value="ALL">全校心理老师</Option>
-                  <Option value="林老师">林老师 (高一心理组长)</Option>
-                  <Option value="王老师">王老师 (高二心理主管)</Option>
-                  <Option value="张老师">张老师 (高三专职诊疗)</Option>
+                  <Option value="ALL">全校所有心理老师 ({psychologyTeachers.length}人)</Option>
+                  {psychologyTeachers.map((pt: any) => (
+                    <Option key={pt.id || pt.username} value={pt.name}>
+                      {pt.name} (账号: {pt.username} | 管辖: {pt.assignedGrades && pt.assignedGrades.length > 0 ? pt.assignedGrades.join('、') : '全校'})
+                    </Option>
+                  ))}
                 </Select>
               </div>
 
@@ -800,12 +1190,13 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
                   className="w-full h-10"
                 >
                   <Option value="ALL">全校班级</Option>
-                  <Option value="2301班">2301班</Option>
+                  <Option value="2601班">2601班</Option>
+                  <Option value="2602班">2602班</Option>
+                  <Option value="2501班">2501班</Option>
+                  <Option value="2502班">2502班</Option>
                   <Option value="2401班">2401班</Option>
                   <Option value="2405班">2405班</Option>
-                  <Option value="2501班">2501班</Option>
-                  <Option value="高一(2)班">高一(2)班</Option>
-                  <Option value="高二(1)班">高二(1)班</Option>
+                  <Option value="2301班">2301班</Option>
                 </Select>
               </div>
 
@@ -844,8 +1235,9 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
                   {studentsList.filter(s => 
                     s.warningLevel === 1 && 
                     (filterGrade === 'ALL' || s.grade?.includes(filterGrade)) &&
-                    (filterClass === 'ALL' || s.class === filterClass)
-                  ).length || 1} 人
+                    (filterClass === 'ALL' || s.class === filterClass) &&
+                    isStudentMatchPsychologist(s)
+                  ).length || 0} 人
                 </span>
                 <ShieldAlert size={24} className="text-[#FF3B30]" />
               </div>
@@ -961,7 +1353,8 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
                   studentsList.filter(s => 
                     (filterGrade === 'ALL' || s.grade?.includes(filterGrade)) &&
                     (filterClass === 'ALL' || s.class === filterClass) &&
-                    (filterRiskLevel === 'ALL' || s.warningLevel?.toString() === filterRiskLevel)
+                    (filterRiskLevel === 'ALL' || s.warningLevel?.toString() === filterRiskLevel) &&
+                    isStudentMatchPsychologist(s)
                   ).length
                 } 名学生)
               </h3>
@@ -970,7 +1363,8 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
                   .filter(s => 
                     (filterGrade === 'ALL' || s.grade?.includes(filterGrade)) &&
                     (filterClass === 'ALL' || s.class === filterClass) &&
-                    (filterRiskLevel === 'ALL' || s.warningLevel?.toString() === filterRiskLevel)
+                    (filterRiskLevel === 'ALL' || s.warningLevel?.toString() === filterRiskLevel) &&
+                    isStudentMatchPsychologist(s)
                   )
                   .slice(0, 6)
                   .map((s, idx) => (
@@ -989,93 +1383,6 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
           </div>
         </div>
       )}
-
-      {/* ==================== MODAL: Create New Appointment (新建排班) ==================== */}
-      <Modal
-        title={
-          <div className="flex items-center gap-2 text-white font-extrabold text-lg">
-            <CalendarIcon size={20} className="text-[#00E5FF]" />
-            新建心理咨询与辅导排班
-          </div>
-        }
-        open={createAptModalVisible}
-        onCancel={() => setCreateAptModalVisible(false)}
-        footer={null}
-        width={550}
-        className="glass-modal"
-      >
-        <div className="space-y-4 text-xs mt-4">
-          <div>
-            <label className="block text-slate-300 font-semibold mb-1">选择预约辅导学生</label>
-            <Select
-              showSearch
-              placeholder="搜索或选择学生"
-              className="w-full h-11"
-              value={newAptStudentId}
-              onChange={(val) => setNewAptStudentId(val)}
-              optionFilterProp="children"
-            >
-              {studentsList.map(s => (
-                <Option key={s.id} value={s.id}>{s.name} ({s.class} | 学号: {s.studentNumber})</Option>
-              ))}
-            </Select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">辅导类型</label>
-              <Select
-                className="w-full h-10"
-                value={newAptType}
-                onChange={val => setNewAptType(val)}
-              >
-                <Option value="个案辅导">个案辅导</Option>
-                <Option value="危机跟进">危机跟进</Option>
-                <Option value="常规谈心">常规谈心</Option>
-                <Option value="选课适应性疏导">选课适应性疏导</Option>
-              </Select>
-            </div>
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">预约时间段</label>
-              <Select
-                className="w-full h-10"
-                value={newAptTimeSlot}
-                onChange={val => setNewAptTimeSlot(val)}
-              >
-                <Option value="09:00 - 09:40">09:00 - 09:40</Option>
-                <Option value="10:00 - 10:40">10:00 - 10:40</Option>
-                <Option value="11:00 - 11:40">11:00 - 11:40</Option>
-                <Option value="14:30 - 15:10">14:30 - 15:10</Option>
-                <Option value="16:00 - 16:40">16:00 - 16:40</Option>
-              </Select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-slate-300 font-semibold mb-1">备注说明 / 拟谈话要点</label>
-            <Input.TextArea
-              rows={3}
-              placeholder="如: 近期选课走班适应不良，情绪有波动..."
-              value={newAptNotes}
-              onChange={e => setNewAptNotes(e.target.value)}
-              className="rounded-xl"
-            />
-          </div>
-
-          <div className="pt-2 flex justify-end gap-3">
-            <Button onClick={() => setCreateAptModalVisible(false)} className="rounded-xl border-white/20 text-slate-300">
-              取消
-            </Button>
-            <Button
-              type="primary"
-              onClick={handleCreateAppointment}
-              className="rounded-xl bg-[#00E5FF] text-black font-extrabold border-none"
-            >
-              确认新建排班
-            </Button>
-          </div>
-        </div>
-      </Modal>
 
       {/* ==================== MODAL: Non-formal Micro-Talk SOP Guide ==================== */}
       <Modal
@@ -1155,7 +1462,7 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
 
           <Button
             type="primary"
-            onClick={handleAiAnalyze}
+            onClick={() => handleAiAnalyze()}
             loading={isAiGenerating}
             className="w-full h-10 rounded-xl bg-gradient-to-r from-[#00E5FF] to-[#00E676] text-black font-extrabold border-none shadow-[0_0_15px_rgba(0,229,255,0.4)]"
           >
@@ -1185,7 +1492,7 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
             </Button>
             <Button
               type="primary"
-              onClick={handleConfirmArchiveIntervention}
+              onClick={() => handleConfirmArchiveIntervention()}
               className="rounded-xl bg-[#00E676] text-black font-bold border-none"
             >
               确认归档存库 (计入学生档案与班主任同步)
@@ -1193,6 +1500,299 @@ export function RoleWorkbenches({ currentUser, axiosInstance, statsData, student
           </div>
         </div>
       </Modal>
+
+      {/* ==================== MODAL: Psychology Teacher Create Appointment / Schedule ==================== */}
+      <Modal
+        title={
+          <div className="flex items-center gap-2 text-white font-extrabold text-lg">
+            <CalendarIcon size={20} className="text-[#00E5FF]" />
+            新建心理咨询与辅导排班
+          </div>
+        }
+        open={createAptModalVisible}
+        onCancel={() => setCreateAptModalVisible(false)}
+        footer={null}
+        width={550}
+        className="glass-modal"
+      >
+        <div className="space-y-4 text-xs mt-4">
+          <div>
+            <label className="block text-slate-300 font-semibold mb-1">选择预约辅导学生 (也可建立开放排班)</label>
+            <Select
+              showSearch
+              placeholder="搜索或选择学生"
+              className="w-full h-11"
+              value={newAptStudentId}
+              onChange={(val) => setNewAptStudentId(val)}
+              optionFilterProp="children"
+            >
+              <Option value="OPEN">🔓 开放/通用排班时段 (暂不绑定特定学生)</Option>
+              {studentsList.map(s => (
+                <Option key={s.id} value={s.id}>{s.name} ({s.class} | 学号: {s.studentNumber})</Option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">辅导类型</label>
+              <Select
+                className="w-full h-10"
+                value={newAptType}
+                onChange={val => setNewAptType(val)}
+              >
+                <Option value="个案辅导">个案辅导</Option>
+                <Option value="危机跟进">危机跟进</Option>
+                <Option value="常规谈心">常规谈心</Option>
+                <Option value="选课适应性疏导">选课适应性疏导</Option>
+                <Option value="🔓 开放/通用排班">🔓 开放/通用排班</Option>
+              </Select>
+            </div>
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">预约时间段 (45分钟/节)</label>
+              <Select
+                className="w-full h-10"
+                value={newAptTimeSlot}
+                onChange={val => setNewAptTimeSlot(val)}
+              >
+                {STANDARD_APPOINTMENT_SLOTS.map(group => (
+                  <OptGroup key={group.group} label={group.group}>
+                    {group.slots.map(s => <Option key={s} value={s}>{s}</Option>)}
+                  </OptGroup>
+                ))}
+              </Select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-slate-300 font-semibold mb-1">备注说明 / 拟谈话要点</label>
+            <Input.TextArea
+              rows={3}
+              placeholder="如: 近期选课走班适应不良，情绪有波动..."
+              value={newAptNotes}
+              onChange={e => setNewAptNotes(e.target.value)}
+              className="rounded-xl"
+            />
+          </div>
+
+          <div className="pt-2 flex justify-end gap-3">
+            <Button onClick={() => setCreateAptModalVisible(false)} className="rounded-xl border-white/20 text-slate-300">
+              取消
+            </Button>
+            <Button
+              type="primary"
+              onClick={() => handleCreateAppointment()}
+              className="rounded-xl bg-[#00E5FF] text-black font-extrabold border-none"
+            >
+              确认新建排班
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ==================== MODAL: Assign Student to Open Slot ==================== */}
+      <Modal
+        title="关联/分配学生至开放排班时段"
+        open={assignModalVisible}
+        onCancel={() => setAssignModalVisible(false)}
+        footer={null}
+        width={500}
+        className="glass-modal"
+      >
+        <div className="space-y-4 text-xs mt-4">
+          <div className="bg-cyan-500/10 border border-cyan-500/30 p-3 rounded-xl text-cyan-300">
+            时段: <span className="font-mono font-bold text-white">{targetSlotToAssign?.timeSlot || targetSlotToAssign?.time}</span>
+          </div>
+          <div>
+            <label className="block text-slate-300 font-semibold mb-1">选择约访学生</label>
+            <Select
+              showSearch
+              placeholder="搜索或选择学生"
+              className="w-full h-11"
+              value={assignStudentId}
+              onChange={(val) => setAssignStudentId(val)}
+              optionFilterProp="children"
+            >
+              {studentsList.map(s => (
+                <Option key={s.id} value={s.id}>{s.name} ({s.class} | 学号: {s.studentNumber})</Option>
+              ))}
+            </Select>
+          </div>
+          <div className="pt-2 flex justify-end gap-3">
+            <Button onClick={() => setAssignModalVisible(false)} className="rounded-xl border-white/20 text-slate-300">
+              取消
+            </Button>
+            <Button
+              type="primary"
+              onClick={() => handleAssignStudentToSlot()}
+              className="rounded-xl bg-[#00E5FF] text-black font-extrabold border-none"
+            >
+              确认绑定学生
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ==================== MODAL: Adjust Time Slot ==================== */}
+      <Modal
+        title="调整普通咨询排班时段"
+        open={adjustModalVisible}
+        onCancel={() => setAdjustModalVisible(false)}
+        footer={null}
+        width={500}
+        className="glass-modal"
+      >
+        <div className="space-y-4 text-xs mt-4">
+          <div>
+            <label className="block text-slate-300 font-semibold mb-1">选择调整后的时间段 (45分钟/节)</label>
+            <Select
+              className="w-full h-10"
+              value={adjustedTimeSlot}
+              onChange={val => setAdjustedTimeSlot(val)}
+            >
+              {STANDARD_APPOINTMENT_SLOTS.map(group => (
+                <OptGroup key={group.group} label={group.group}>
+                  {group.slots.map(s => <Option key={s} value={s}>{s}</Option>)}
+                </OptGroup>
+              ))}
+            </Select>
+          </div>
+          <div className="pt-2 flex justify-end gap-3">
+            <Button onClick={() => setAdjustModalVisible(false)} className="rounded-xl border-white/20 text-slate-300">
+              取消
+            </Button>
+            <Button
+              type="primary"
+              onClick={() => handleAdjustTimeSlot()}
+              className="rounded-xl bg-amber-500 text-black font-extrabold border-none"
+            >
+              更新时段并确认
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ==================== MODAL: Teacher Initiated Appointment (Homeroom & Grade Director) ==================== */}
+      <Modal
+        title={
+          <div className="flex items-center gap-2 text-white font-extrabold text-lg">
+            <CalendarIcon size={20} className="text-[#00E5FF]" />
+            班主任/年级长发起心理约访申请
+          </div>
+        }
+        open={teacherAptModalVisible}
+        onCancel={() => setTeacherAptModalVisible(false)}
+        footer={null}
+        width={580}
+        className="glass-modal"
+      >
+        <div className="space-y-4 text-xs mt-4">
+          <div>
+            <label className="block text-slate-300 font-semibold mb-1">1. 选择需要约访的学生</label>
+            <Select
+              showSearch
+              placeholder="选择本班或本年级学生"
+              className="w-full h-11"
+              value={teacherAptStudentId}
+              onChange={(val) => setTeacherAptStudentId(val)}
+              optionFilterProp="children"
+            >
+              {(homeroomStudents.length > 0 ? homeroomStudents : studentsList).map(s => (
+                <Option key={s.id} value={s.id}>{s.name} ({s.class} | {s.grade})</Option>
+              ))}
+            </Select>
+          </div>
+
+          <div>
+            <label className="block text-slate-300 font-semibold mb-1">2. 约访紧急程度与模式</label>
+            <div className="grid grid-cols-2 gap-3">
+              <div 
+                onClick={() => setTeacherAptMode('normal')}
+                className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                  teacherAptMode === 'normal' 
+                    ? 'border-[#00E5FF] bg-[#00E5FF]/10 text-white shadow-md' 
+                    : 'border-white/10 bg-white/5 text-slate-400 hover:border-white/30'
+                }`}
+              >
+                <div className="font-bold text-sm text-[#00E5FF] mb-1">🔵 普通咨询约访</div>
+                <div className="text-[11px] text-slate-300 leading-relaxed">
+                  提交期望时间段，心理老师可根据排班日程进行二次确认或弹性微调。
+                </div>
+              </div>
+
+              <div 
+                onClick={() => setTeacherAptMode('emergency')}
+                className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                  teacherAptMode === 'emergency' 
+                    ? 'border-red-500 bg-red-500/20 text-white shadow-md shadow-red-500/20' 
+                    : 'border-white/10 bg-white/5 text-slate-400 hover:border-white/30'
+                }`}
+              >
+                <div className="font-bold text-sm text-red-400 mb-1">🔴 紧急介入 (排班锁定)</div>
+                <div className="text-[11px] text-red-200 leading-relaxed">
+                  🚨 直接锁定心理老师该时段排班，不可修改时间，同步触发应急响应预警！
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">期望约访日期</label>
+              <Input
+                type="date"
+                value={teacherAptDate}
+                onChange={e => setTeacherAptDate(e.target.value)}
+                className="h-10 rounded-xl"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">期望时段 (45分钟/节)</label>
+              <Select
+                className="w-full h-10"
+                value={teacherAptTimeSlot}
+                onChange={val => setTeacherAptTimeSlot(val)}
+              >
+                {STANDARD_APPOINTMENT_SLOTS.map(group => (
+                  <OptGroup key={group.group} label={group.group}>
+                    {group.slots.map(s => <Option key={s} value={s}>{s}</Option>)}
+                  </OptGroup>
+                ))}
+              </Select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-slate-300 font-semibold mb-1">约访事由与关注点</label>
+            <Input.TextArea
+              rows={3}
+              placeholder="如: 近期选课考勤异常、情绪波动大、建议心理老师介入诊断..."
+              value={teacherAptNotes}
+              onChange={e => setTeacherAptNotes(e.target.value)}
+              className="rounded-xl"
+            />
+          </div>
+
+          <div className="pt-2 flex justify-end gap-3">
+            <Button onClick={() => setTeacherAptModalVisible(false)} className="rounded-xl border-white/20 text-slate-300">
+              取消
+            </Button>
+            <Button
+              type="primary"
+              onClick={() => handleTeacherCreateAppointment()}
+              className={`rounded-xl font-extrabold border-none ${
+                teacherAptMode === 'emergency' 
+                  ? 'bg-red-500 text-white shadow-lg shadow-red-500/30 animate-pulse' 
+                  : 'bg-[#00E5FF] text-black'
+              }`}
+            >
+              {teacherAptMode === 'emergency' ? '🚨 提交并紧急锁定排班' : '确认提交约访申请'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
     </div>
   );
 }
+

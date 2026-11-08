@@ -1,6 +1,6 @@
 {
-  "name": "xinli",
-  "description": "",
+  "name": "文郡洋沙湖中学心理管理系统",
+  "description": "文郡洋沙湖中学心理管理系统 - 涵盖SCL-90/MSSMHS等标准化量表测评、沉浸式学生答题、一生一策档案与危机预警联动",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

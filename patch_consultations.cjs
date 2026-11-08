@@ -259,10 +259,15 @@ if (startIdx !== -1 && endIdx !== -1) {
 
     let replaced = file.substring(0, startIdx) + newComponent + file.substring(endIdx);
     
-    // add missing Lucide icons to imports if missing
-    if (!replaced.includes('TrendingUp')) {
-        replaced = replaced.replace(/import \{ ([^}]+) \} from 'lucide-react';/, "import { $1, TrendingUp, Layers } from 'lucide-react';");
-    }
+    // safely add missing Lucide icons to imports without duplicate declaration
+    replaced = replaced.replace(/import\s*\{\s*([^}]+)\s*\}\s*from\s*['"]lucide-react['"];?/, (match, importList) => {
+        const existing = importList.split(',').map(s => s.trim()).filter(Boolean);
+        const toAdd = [];
+        if (!existing.includes('TrendingUp')) toAdd.push('TrendingUp');
+        if (!existing.includes('Layers')) toAdd.push('Layers');
+        if (toAdd.length === 0) return match;
+        return `import { ${[...existing, ...toAdd].join(', ')} } from 'lucide-react';`;
+    });
 
     fs.writeFileSync('src/App.tsx', replaced);
     console.log("Success");

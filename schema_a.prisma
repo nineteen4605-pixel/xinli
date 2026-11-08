@@ -1,0 +1,624 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  username  String   @unique
+  password  String
+  name      String
+  role      String // admin, grade_director, psychology_teacher, head_teacher
+  avatar    String?  @db.LongText
+  grade     String? // for grade_director and psychology_teacher
+  class     String? // for head_teacher
+  isLocked  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  isDeleted Boolean  @default(false)
+
+  auditLogs AuditLog[]
+  responsibleCases RiskCase[] @relation("ResponsibleUser")
+  assignedTasks    InterventionTask[] @relation("AssignedUser")
+  caseLogs         CaseLog[]          @relation("OperatorUser")
+  assessmentRecords AssessmentRecord[]
+  riskLevelChanges RiskLevelHistory[] @relation("RiskLevelOperator")
+  riskLevelApprovals RiskLevelHistory[] @relation("RiskLevelApprover")
+  lastModifiedConsultations Consultation[] @relation("ConsultationLastModifiedBy")
+  aiConfigsUpdated   AiConfig[]            @relation("AiConfigUpdatedBy")
+  reportedObservations ObservationRecord[] @relation("ObservationReporter")
+  observationFollowUps ObservationFollowUp[] @relation("ObservationFollowUpAuthor")
+  generatedAiAnalyses  AiAnalysisRecord[]    @relation("AiAnalysisGeneratedBy")
+
+  @@map("user")
+}
+
+model Grade {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique // e.g. "23级", "24级", "25级", "26级"
+  year      Int? // e.g. 2023, 2024, 2025, 2026
+  campus    String   @default("普高") // "普高" or "高复"
+  isGraduated Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  isDeleted Boolean  @default(false)
+
+  classes       Class[]
+  consultations Consultation[]
+
+  @@map("grade")
+}
+
+model Class {
+  id        Int      @id @default(autoincrement())
+  name      String // e.g. "2301班" or "2301"
+  code      String? // e.g. "2301"
+  gradeId   Int
+  grade     Grade    @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  campus    String   @default("普高")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  isDeleted Boolean  @default(false)
+
+  @@unique([gradeId, name])
+  @@map("class")
+}
+
+model CustomGrade {
+  id          Int     @id @default(autoincrement())
+  name        String  @unique
+  campus      String  @default("普高")
+  isGraduated Boolean @default(false)
+
+  @@map("custom_grade")
+}
+
+model CustomClass {
+  id     Int    @id @default(autoincrement())
+  name   String
+  grade  String
+  campus String @default("普高")
+
+  @@map("custom_class")
+}
+
+model Student {
+  id            Int     @id @default(autoincrement())
+  studentNumber String  @unique
+  name          String
+  gender        String
+  grade         String
+  class         String
+  photoUrl      String? @db.LongText
+  avatar        String? @db.LongText
+  campus        String  @default("普高") // "普高" (普通高中部) or "高复" (高考复读部)
+  warningLevel  Int     @default(0) // 0: none, 1: level 1, 2: level 2, 3: level 3, 4: level 4
+  riskFactors   String? @db.LongText // 预警风险概览/风险因素
+
+  // 一生一策相关字段
+  idCard                   String?
+  birthDate                String?
+  ethnicity                String?
+  guardianName             String?
+  guardianRelation         String?
+  guardianAge              String?
+  guardianJob              String?  @db.LongText
+  guardianPhone            String?
+  homeAddress              String?  @db.LongText
+  commuteType              String?
+  hasLeave                 Boolean  @default(false)
+  leaveReason              String?  @db.LongText
+  transferHistory          String?  @db.LongText
+  familyInfo               String?  @db.LongText
+  healthInfo               String?  @db.LongText
+  evaluations              String?  @db.LongText
+  // Additional 一生一策 features
+  headTeacher              String?
+  lifeTeacher              String?
+  issueSummary             String?  @db.LongText
+  suicideRisk              String?  @db.LongText
+  supportMembers           String?  @db.LongText
+  familyMembers            String?  @db.LongText
+  parentsMarriage          String?  @db.LongText
+  isOnlyChild              Boolean?
+  livingCondition          String?  @db.LongText
+  medicalHistory           String?  @db.LongText
+  psychiatricHistory       String?  @db.LongText
+  familyPsychiatricHistory String?  @db.LongText
+  lifeEvents               String?  @db.LongText
+  overallImpression        String?  @db.LongText
+  schoolPerformance        String?  @db.LongText
+  crisisPerformance        String?  @db.LongText
+  psychologicalTests       String?  @db.LongText
+  medicalTreatment         String?  @db.LongText
+  observationLogs          String?  @db.LongText
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  isDeleted Boolean  @default(false)
+
+  consultations     Consultation[]
+  trackings         Tracking[]
+  incidents         Incident[]
+  tests             TestResult[]
+  assessments       AssessmentResult[]
+  classTransferLogs ClassTransferLog[]
+  riskCases         RiskCase[]
+  interventionTasks InterventionTask[]
+  caseLogs          CaseLog[]
+  riskSignals       RiskSignal[]
+  assessmentRecords AssessmentRecord[]
+  riskLevelHistory  RiskLevelHistory[]
+  observationRecords ObservationRecord[]
+  aiAnalyses         AiAnalysisRecord[]
+
+  @@map("student")
+}
+
+model Consultation {
+  id                Int      @id @default(autoincrement())
+  studentId         Int
+  student           Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  teacherId         Int
+  gradeId           Int?
+  grade             Grade?   @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  date              DateTime
+  type              String // 面谈、电话、网络、其他
+  duration          Int? // 辅导时长(分钟)
+  count             Int? // 第几次辅导
+  topic             String   @db.Text // 主要议题/来访原因
+  content           String   @db.LongText // 倾诉内容
+  behavior          String?  @db.Text // 情绪/行为表现
+  assessment        String?  @db.Text // 评估与分析
+  intervention      String?  @db.Text // 干预与处理
+  suggestion        String?  @db.Text // 下一步计划 (对学生)
+  teacherSuggestion String?  @db.Text // 对班主任/学校的建议
+  parentSuggestion  String?  @db.Text // 对家长的建议
+  crisisRisk        String?  @db.Text // 危机风险评估 (无、低、中、高等)
+
+  recordType String  @default("counseling") // "counseling" or "talk"
+  category   String? // 日常常规、学习成绩、违章违纪、心理关爱等
+  moodScore  Int? // 情绪分值 (1-10)
+  moodEmoji  String? // 情绪表情
+
+  isSharedWithHeadTeacher  Boolean  @default(false)
+  isSharedWithGradeManager Boolean  @default(false)
+  isSharedWithForm         Boolean  @default(false)
+  lastModifiedById         Int?
+  lastModifiedByName       String?
+  lastModifiedBy           User?    @relation("ConsultationLastModifiedBy", fields: [lastModifiedById], references: [id], onDelete: SetNull)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+  isDeleted                Boolean  @default(false)
+
+  @@index([lastModifiedById])
+  @@map("consultation")
+}
+
+model Tracking {
+  id          Int      @id @default(autoincrement())
+  studentId   Int
+  student     Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  date        DateTime @default(now())
+  type        String   @default("家访记录") // 家访, 安全协议, 预警状态更新等
+  title       String?
+  content     String?  @db.LongText
+  description String?  @db.Text
+  recorder    String?
+  notes       String?  @db.Text
+  status      String?  @default("跟进中")
+  plan        String?  @db.Text
+  riskLevel   String?
+  attachments String?  @db.LongText
+  uploaderId  Int?     @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  isDeleted   Boolean  @default(false)
+
+  @@map("tracking")
+}
+
+model Incident {
+  id             Int      @id @default(autoincrement())
+  studentId      Int
+  student        Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  date           DateTime @default(now())
+  type           String   @default("危机/突发事件")
+  location       String   @default("校内")
+  description    String   @db.Text
+  process        String   @db.LongText
+  result         String   @db.LongText
+  attachments    String?  @db.LongText
+  notifiedGrade  Boolean  @default(false)
+  notifiedParent Boolean  @default(false)
+  warningLevel   Int      @default(1)
+  uploaderId     Int      @default(1)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  isDeleted      Boolean  @default(false)
+
+  @@map("incident")
+}
+
+model ClassTransferLog {
+  id           Int      @id @default(autoincrement())
+  studentId    Int
+  student      Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  fromGrade    String
+  fromClass    String
+  toGrade      String
+  toClass      String
+  reason       String   @db.Text
+  operatorId   Int      @default(1)
+  operatorName String?
+  createdAt    DateTime @default(now())
+
+  @@map("class_transfer_log")
+}
+
+model TestResult {
+  id              Int       @id @default(autoincrement())
+  studentId       Int
+  student         Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  testName        String
+  scaleId         String?
+  score           Float     @default(0)
+  suggestion      String    @db.Text
+  answers         String?   @db.LongText
+  detailReport    String?   @db.LongText
+  scores          String?   @db.Text
+  dimensions      String?   @db.LongText
+  rawAnswers      String?   @db.LongText
+  evaluationLevel String?
+  alertScore      Int?      @default(0)
+  attachments     String?   @db.LongText
+  date            DateTime  @default(now())
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime? @updatedAt
+  isDeleted       Boolean   @default(false)
+
+  aiAnalyses      AiAnalysisRecord[]
+
+  @@map("test_result")
+}
+
+model AssessmentResult {
+  id              Int       @id @default(autoincrement())
+  studentId       Int
+  student         Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  testName        String
+  scaleId         String?
+  score           Float     @default(0)
+  suggestion      String    @db.Text
+  answers         String?   @db.LongText
+  detailReport    String?   @db.LongText
+  scores          String?   @db.Text
+  dimensions      String?   @db.LongText
+  rawAnswers      String?   @db.LongText
+  evaluationLevel String?
+  alertScore      Int?      @default(0)
+  attachments     String?   @db.LongText
+  date            DateTime  @default(now())
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime? @updatedAt
+  isDeleted       Boolean   @default(false)
+
+  @@map("assessment_result")
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  targetType String   // 'student', 'consultation', etc.
+  targetId   Int?
+  details    String?  @db.LongText
+  ipAddress  String?
+  timestamp  DateTime @default(now())
+
+  @@map("audit_log")
+}
+
+model Appointment {
+  id            Int      @id @default(autoincrement())
+  studentId     Int?
+  studentName   String?
+  studentGrade  String?
+  studentClass  String?
+  applicantId   Int
+  applicantName String?
+  applicantRole String? // head_teacher, grade_director, psychology_teacher, admin
+  teacherId     Int?
+  date          String // e.g. "2026-08-15"
+  timeSlot      String // e.g. "09:00 - 09:40"
+  type          String // "个案辅导", "紧急介入", "普通咨询", "开放排班", etc.
+  isEmergency   Boolean  @default(false) // 紧急介入: true (无法修改时间，锁定排班) / 普通咨询: false (心理老师可二次调整)
+  status        String   @default("confirmed") // "open", "pending", "confirmed", "adjusted", "cancelled", "completed"
+  notes         String?  @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  isDeleted     Boolean  @default(false)
+
+  @@map("appointment")
+}
+
+model RiskCase {
+  id                    Int       @id @default(autoincrement())
+  caseNo                String    @unique // e.g. "CASE-20260902-XXXX"
+  studentId             Int
+  student               Student   @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  title                 String
+  sourceType            String    @default("MANUAL") // ASSESSMENT, TEACHER_REPORT, CONSULTATION, INCIDENT, TRACKING, MANUAL, OTHER
+  sourceId              Int?
+  warningLevel          Int       @default(0) // 0: none, 1: level 1, 2: level 2, 3: level 3, 4: level 4
+  status                String    @default("PENDING") // PENDING, ASSESSING, INTERVENING, REVIEWING, RESOLVED, CLOSED
+  riskSummary           String?   @db.LongText
+  triggerReason         String?   @db.LongText
+  responsibleUserId     Int?
+  responsibleUser       User?     @relation("ResponsibleUser", fields: [responsibleUserId], references: [id], onDelete: SetNull)
+  sharedWithHeadTeacher Boolean   @default(true)
+  headTeacherAdvice     String?   @db.Text
+  startDate             DateTime  @default(now())
+  nextReviewDate        DateTime?
+  closedDate            DateTime?
+  closedReason          String?   @db.Text
+  createdBy             Int?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  isDeleted             Boolean   @default(false)
+
+  tasks InterventionTask[]
+  logs  CaseLog[]
+
+  @@index([studentId])
+  @@index([warningLevel])
+  @@index([status])
+  @@index([responsibleUserId])
+  @@index([nextReviewDate])
+  @@index([createdAt])
+  @@map("risk_case")
+}
+
+model InterventionTask {
+  id             Int       @id @default(autoincrement())
+  caseId         Int
+  case           RiskCase  @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  studentId      Int
+  student        Student   @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  taskType       String    @default("HOMEROOM_OBSERVATION") // PSYCHOLOGICAL_ASSESSMENT, PSYCHOLOGICAL_COUNSELING, HOMEROOM_OBSERVATION, FAMILY_COMMUNICATION, HOME_VISIT, MEDICAL_REFERRAL, FOLLOW_UP, REASSESSMENT, OTHER
+  title          String
+  description    String?   @db.Text
+  assigneeId     Int?
+  assignee       User?     @relation("AssignedUser", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdBy      Int?
+  status         String    @default("PENDING") // PENDING, IN_PROGRESS, COMPLETED, CANCELLED, OVERDUE
+  priority       String    @default("MEDIUM") // HIGH, MEDIUM, LOW
+  dueDate        DateTime?
+  completedAt    DateTime?
+  result         String?   @db.Text
+  completionNote String?   @db.Text
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  isDeleted      Boolean   @default(false)
+
+  @@index([caseId])
+  @@index([studentId])
+  @@index([assigneeId])
+  @@index([status])
+  @@index([dueDate])
+  @@map("intervention_task")
+}
+
+model CaseLog {
+  id              Int      @id @default(autoincrement())
+  caseId          Int
+  case            RiskCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  studentId       Int
+  student         Student  @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  operatorId      Int?
+  operator        User?    @relation("OperatorUser", fields: [operatorId], references: [id], onDelete: SetNull)
+  actionType      String   // CREATE_CASE, ASSIGN_CASE, CHANGE_STATUS, CHANGE_LEVEL, CREATE_TASK, COMPLETE_TASK, CANCEL_TASK, REVIEW, COMMUNICATION, OTHER
+  content         String   @db.Text
+  oldStatus       String?
+  newStatus       String?
+  oldWarningLevel Int?
+  newWarningLevel Int?
+  createdAt       DateTime @default(now())
+
+  @@index([caseId])
+  @@index([studentId])
+  @@index([operatorId])
+  @@index([createdAt])
+  @@map("case_log")
+}
+
+model RiskSignal {
+  id              String   @id @default(cuid())
+  signalNo        String   @unique
+  studentId       Int
+  student         Student  @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  sourceType      String   // ASSESSMENT, TEACHER_OBSERVATION, STUDENT_SELF_REPORT, PARENT_FEEDBACK, CRISIS_EVENT, OTHER
+  sourceId        String?  // 关联来源记录ID
+  title           String
+  riskDescription String   @db.LongText
+  warningLevel    Int      @default(0) // 0-4
+  status          String   @default("PENDING") // PENDING, ASSESSING, CONFIRMED, REJECTED, CONVERTED
+  priority        String   @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  createdBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  assessments     AssessmentRecord[]
+
+  @@index([studentId])
+  @@index([status])
+  @@index([warningLevel])
+  @@index([priority])
+  @@index([createdAt])
+  @@map("risk_signal")
+}
+
+model AssessmentRecord {
+  id                   String      @id @default(cuid())
+  signalId             String
+  signal               RiskSignal  @relation(fields: [signalId], references: [id], onDelete: Restrict)
+  studentId            Int
+  student              Student     @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  assessorId           Int
+  assessor             User        @relation(fields: [assessorId], references: [id], onDelete: Restrict)
+  assessmentType       String      // INITIAL, FOLLOW_UP, CRISIS
+  assessmentDate       DateTime    @default(now())
+  riskLevel            Int         @default(0) // 0-4
+  riskFactors          String?     @db.LongText
+  protectiveFactors    String?     @db.LongText
+  interviewSummary     String?     @db.LongText
+  professionalJudgment String?     @db.LongText
+  recommendations      String?     @db.LongText
+  decision             String      @default("NEED_MORE_INFO") // CONFIRM_CASE, CONTINUE_OBSERVATION, REJECT_SIGNAL, NEED_MORE_INFO
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  @@index([signalId])
+  @@index([studentId])
+  @@index([assessorId])
+  @@index([decision])
+  @@index([createdAt])
+  @@map("assessment_record")
+}
+
+model RiskLevelHistory {
+  id            String    @id @default(cuid())
+  studentId     Int
+  fromLevel     Int
+  toLevel       Int
+  oldLevel      Int?      // 冗余字段支持 oldLevel 直接查询
+  newLevel      Int?      // 冗余字段支持 newLevel 直接查询
+  changeType    String    // INITIAL, UPGRADE, DOWNGRADE, RESTORE
+  reason        String    @db.LongText
+  changeReason  String?   @db.LongText // 冗余字段支持 changeReason 直接查询
+  sourceType    String    // MANUAL, ASSESSMENT, REVIEW, SYSTEM
+  sourceId      String?
+  operatorId    Int
+  approvedBy    Int?
+  effectiveDate DateTime  @default(now())
+  createdAt     DateTime  @default(now())
+
+  student       Student   @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  operator      User      @relation("RiskLevelOperator", fields: [operatorId], references: [id], onDelete: Restrict)
+  approver      User?     @relation("RiskLevelApprover", fields: [approvedBy], references: [id], onDelete: Restrict)
+
+  @@index([studentId])
+  @@index([operatorId])
+  @@index([createdAt])
+  @@index([toLevel])
+  @@index([changeType])
+  @@map("risk_level_history")
+}
+
+model AiConfig {
+  id               Int      @id @default(autoincrement())
+  configKey        String   @unique @default("default")
+  provider         String
+  baseUrl          String
+  selectedModel    String
+  systemPrompt     String   @db.LongText
+
+  apiKeyCiphertext String   @db.LongText
+  apiKeyIv         String
+  apiKeyAuthTag    String
+
+  updatedById      Int?
+  updatedBy        User?    @relation("AiConfigUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("ai_config")
+}
+
+model ObservationRecord {
+  id                   String   @id @default(cuid())
+  legacyId             String?  @unique
+
+  studentId            Int?
+  student              Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+
+  studentNameSnapshot  String?
+  gradeSnapshot        String?
+  classNameSnapshot    String?
+
+  reporterId           Int?
+  reporter             User?    @relation("ObservationReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+
+  reporterNameSnapshot String?
+  tagsJson             String   @db.LongText
+  remark               String?  @db.LongText
+  status               String?
+  reportedAt           DateTime
+  isAnonymous          Boolean  @default(false)
+  sourceType           String   @default("QUICK_REPORT")
+
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  isDeleted            Boolean  @default(false)
+
+  followUps            ObservationFollowUp[]
+
+  @@index([studentId, reportedAt])
+  @@index([reporterId, reportedAt])
+  @@map("observation_record")
+}
+
+model ObservationFollowUp {
+  id                 String   @id @default(cuid())
+  legacyId           String?  @unique
+
+  observationId      String
+  observation        ObservationRecord @relation(fields: [observationId], references: [id], onDelete: Cascade)
+
+  authorId           Int?
+  author             User?    @relation("ObservationFollowUpAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  authorNameSnapshot String?
+  content            String   @db.LongText
+  createdAt          DateTime @default(now())
+
+  @@index([observationId, createdAt])
+  @@map("observation_follow_up")
+}
+
+model AiAnalysisRecord {
+  id                String   @id @default(cuid())
+
+  studentId         Int
+  student           Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  analysisType      String   // STUDENT_PROFILE, TEST_INTERPRETATION
+
+  testResultId      Int?
+  testResult        TestResult? @relation(fields: [testResultId], references: [id], onDelete: SetNull)
+
+  sourceFingerprint String   @db.VarChar(64)
+
+  reportJson        String   @db.LongText
+
+  provider          String
+  model             String
+  promptVersion     String
+  gatewayVersion    String
+
+  generatedById     Int?
+  generatedBy       User?    @relation("AiAnalysisGeneratedBy", fields: [generatedById], references: [id], onDelete: SetNull)
+
+  generatedAt       DateTime @default(now())
+  isDeleted         Boolean  @default(false)
+
+  @@index([sourceFingerprint])
+  @@map("ai_analysis_record")
+}
+

@@ -7,13 +7,35 @@
 
 :root {
   color-scheme: dark;
+  --app-bg: #0A0D14;
+  --surface-1: rgba(15, 22, 36, 0.75);
+  --surface-2: rgba(22, 32, 50, 0.8);
+  --surface-3: rgba(30, 41, 66, 0.85);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+  --accent-primary: #00E5FF;
+  --danger: #EF4444;
+  --warning: #F59E0B;
+  --success: #10B981;
 }
+
+/* Semantic utility class mappings */
+.bg-app { background-color: var(--app-bg); }
+.bg-surface-1 { background-color: var(--surface-1); }
+.bg-surface-2 { background-color: var(--surface-2); }
+.bg-surface-3 { background-color: var(--surface-3); }
+.border-subtle { border-color: var(--border-subtle); }
+.text-primary { color: var(--text-primary); }
+.text-secondary { color: var(--text-secondary); }
+.text-muted { color: var(--text-muted); }
 
 body {
   font-family: var(--font-sans);
   line-height: 1.6;
-  background-color: #0A0D14 !important;
-  color: #F8FAFC !important;
+  background-color: var(--app-bg) !important;
+  color: var(--text-primary) !important;
   margin: 0;
   padding: 0;
 }
@@ -227,6 +249,111 @@ body {
 
 .ant-pagination-item-active a {
   color: #00E5FF !important;
+}
+
+/* Descriptions Dark Mode Support */
+.ant-descriptions-title {
+  color: var(--text-primary) !important;
+  font-weight: 700 !important;
+}
+.ant-descriptions-item-label {
+  background-color: rgba(255, 255, 255, 0.03) !important;
+  color: var(--text-secondary) !important;
+  border-color: var(--border-subtle) !important;
+}
+.ant-descriptions-item-content {
+  background-color: rgba(15, 22, 36, 0.4) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-subtle) !important;
+}
+.ant-descriptions-bordered .ant-descriptions-view {
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 14px !important;
+  overflow: hidden !important;
+}
+
+/* Form Dark Mode Support */
+.ant-form-item-label > label {
+  color: var(--text-secondary) !important;
+  font-size: 13px !important;
+}
+.ant-form-item-explain-error {
+  color: var(--danger) !important;
+}
+
+/* Alert Dark Mode Overrides */
+.ant-alert {
+  border-radius: 14px !important;
+}
+.ant-alert-info {
+  background-color: rgba(0, 229, 255, 0.08) !important;
+  border-color: rgba(0, 229, 255, 0.25) !important;
+  color: #A5F3FC !important;
+}
+.ant-alert-info .ant-alert-message {
+  color: #E0F2FE !important;
+  font-weight: 600 !important;
+}
+.ant-alert-info .ant-alert-description {
+  color: #BAE6FD !important;
+}
+.ant-alert-warning {
+  background-color: rgba(245, 158, 11, 0.1) !important;
+  border-color: rgba(245, 158, 11, 0.3) !important;
+  color: #FDE68A !important;
+}
+.ant-alert-warning .ant-alert-message {
+  color: #FEF3C7 !important;
+  font-weight: 600 !important;
+}
+.ant-alert-warning .ant-alert-description {
+  color: #FDE68A !important;
+}
+.ant-alert-error {
+  background-color: rgba(239, 68, 68, 0.1) !important;
+  border-color: rgba(239, 68, 68, 0.3) !important;
+  color: #FECACA !important;
+}
+.ant-alert-error .ant-alert-message {
+  color: #FEE2E2 !important;
+  font-weight: 600 !important;
+}
+.ant-alert-error .ant-alert-description {
+  color: #FECACA !important;
+}
+.ant-alert-success {
+  background-color: rgba(16, 185, 129, 0.1) !important;
+  border-color: rgba(16, 185, 129, 0.3) !important;
+  color: #A7F3D0 !important;
+}
+.ant-alert-success .ant-alert-message {
+  color: #D1FAE5 !important;
+  font-weight: 600 !important;
+}
+.ant-alert-success .ant-alert-description {
+  color: #A7F3D0 !important;
+}
+
+/* Popover & Popconfirm */
+.ant-popover-inner {
+  background-color: #0F172A !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  color: #F8FAFC !important;
+  border-radius: 12px !important;
+}
+.ant-popover-title {
+  color: #FFFFFF !important;
+}
+.ant-popconfirm-message-text {
+  color: #F8FAFC !important;
+}
+.ant-popconfirm-description {
+  color: #94A3B8 !important;
+}
+
+/* Empty */
+.ant-empty-description {
+  color: var(--text-muted) !important;
 }
 
 .ant-tabs-nav::before {

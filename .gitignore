@@ -6,3 +6,5 @@ coverage/
 *.log
 .env*
 !.env.example
+ai_config.json
+observations.json

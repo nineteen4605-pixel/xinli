@@ -7,5 +7,21 @@ build({
   format: 'cjs',
   target: 'node18',
   bundle: true,
-  external: ['express', 'better-sqlite3', 'bcryptjs', 'jsonwebtoken', 'cors', '@prisma/client', 'multer'],
-}).catch(() => process.exit(1));
+  packages: 'external',
+  external: [
+    'vite',
+    'express',
+    '@prisma/client',
+    'bcryptjs',
+    'jsonwebtoken',
+    'cors',
+    'dotenv',
+    'multer',
+    '@google/genai'
+  ],
+  sourcemap: true,
+}).catch((err) => {
+  console.error('esbuild failed:', err);
+  process.exit(1);
+});
+

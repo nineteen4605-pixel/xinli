@@ -1,7 +1,19 @@
-import React, { useState } from 'react';
-import { Table, Button, Tag, Modal, Form, Input, Select, message, Badge } from 'antd';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Table, Button, Tag, Modal, Input, Select, message, Tabs, Space, Tooltip, Popconfirm } from 'antd';
 const Option = Select.Option as any;
-import { LockKeyhole, Eye, ShieldCheck, Archive, Clock, FileKey, CheckCircle2 } from 'lucide-react';
+import {
+  LockKeyhole,
+  Eye,
+  ShieldCheck,
+  Archive,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  FileSearch,
+  Send,
+  AlertCircle
+} from 'lucide-react';
+import { getAuthData } from '../App';
 
 interface DecryptionAndArchiveFlowProps {
   axiosInstance: any;
@@ -10,250 +22,632 @@ interface DecryptionAndArchiveFlowProps {
 }
 
 export function DecryptionAndArchiveFlow({ axiosInstance, studentsList, onRefreshData }: DecryptionAndArchiveFlowProps) {
-  const [requestModalVisible, setRequestModalVisible] = useState(false);
-  const [selectedStudent, setSelectedStudent] = useState<any>(null);
-  const [decryptionReason, setDecryptionReason] = useState('');
+  const { user } = getAuthData();
+  const [loading, setLoading] = useState(false);
+  const [pendingStage1, setPendingStage1] = useState<any[]>([]);
+  const [pendingStage2, setPendingStage2] = useState<any[]>([]);
+  const [myRequests, setMyRequests] = useState<any[]>([]);
+  const [allHistory, setAllHistory] = useState<any[]>([]);
+
+  // Apply modal
+  const [applyModalVisible, setApplyModalVisible] = useState(false);
+  const [selectedStudentId, setSelectedStudentId] = useState<number | null>(null);
+  const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Review modal
+  const [reviewModalVisible, setReviewModalVisible] = useState(false);
+  const [reviewingRequest, setReviewingRequest] = useState<any>(null);
+  const [reviewStage, setReviewStage] = useState<'stage1' | 'stage2'>('stage1');
+  const [reviewAction, setReviewAction] = useState<'approve' | 'reject'>('approve');
+  const [reviewNotes, setReviewNotes] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
 
   // Archive modal
   const [archiveModalVisible, setArchiveModalVisible] = useState(false);
-  const [graduatingCohort, setGraduatingCohort] = useState('2023级 (高三毕业批次)');
+  const [graduatingCohort, setGraduatingCohort] = useState('23级');
   const [archiving, setArchiving] = useState(false);
 
-  // Sample data for transferred students
-  const [decryptionList, setDecryptionList] = useState<any[]>([
-    {
-      id: 1,
-      studentName: '张立',
-      studentNumber: 'S2024019',
-      prevClass: '2401班',
-      currClass: '2405班',
-      riskLevel: '二级关注',
-      careGuide: '建议重点关注其数学与物理走班适应性，鼓励多参加班级体育活动。',
-      decrypted: false,
-      decryptedUntil: null
-    },
-    {
-      id: 2,
-      studentName: '赵雨',
-      studentNumber: 'S2024082',
-      prevClass: '2403班',
-      currClass: '2408班',
-      riskLevel: '三级一般',
-      careGuide: '情绪稳定，需关注其考勤规律性。',
-      decrypted: true,
-      decryptedUntil: '2026-08-16 (剩余 7 天调阅期)'
+  const fetchRequests = useCallback(async () => {
+    if (!axiosInstance) return;
+    setLoading(true);
+    try {
+      const res = await axiosInstance.get('/archive-access-requests/pending');
+      setPendingStage1(res.data?.pendingStage1 || []);
+      setPendingStage2(res.data?.pendingStage2 || []);
+      setMyRequests(res.data?.myRequests || []);
+      setAllHistory(res.data?.allHistory || []);
+    } catch (err: any) {
+      console.warn('[Archive Requests] Fetch failed:', err?.message || err);
+    } finally {
+      setLoading(false);
     }
-  ]);
+  }, [axiosInstance]);
 
-  const handleApplyDecryption = async () => {
-    if (!decryptionReason.trim()) {
-      message.warning('请填写申请调阅完整档案的理由');
+  useEffect(() => {
+    fetchRequests();
+  }, [fetchRequests]);
+
+  const handleApply = async () => {
+    if (!selectedStudentId) {
+      message.warning('请选择需要调阅档案的学生');
+      return;
+    }
+    if (!reason.trim()) {
+      message.warning('请如实填写申请调阅档案的必要事由');
       return;
     }
     setSubmitting(true);
-    setTimeout(() => {
+    try {
+      await axiosInstance.post(`/students/${selectedStudentId}/archive-access-requests`, {
+        reason: reason.trim()
+      });
+      message.success('档案调阅申请提交成功！已送达同年级心理老师初审。');
+      setApplyModalVisible(false);
+      setReason('');
+      setSelectedStudentId(null);
+      fetchRequests();
+      onRefreshData();
+    } catch (err: any) {
+      message.error(err?.response?.data?.error || '提交调阅申请失败');
+    } finally {
       setSubmitting(false);
-      message.success(`已提交调阅申请给【心理中心主任】审批！批准后开启 7 天限时解密调阅权限`);
-      setRequestModalVisible(false);
-      setDecryptionReason('');
-      // Simulate approval
-      setDecryptionList(prev => prev.map(item => item.id === selectedStudent.id ? { ...item, decrypted: true, decryptedUntil: '2026-08-16 (已解密 - 7天限时)' } : item));
-    }, 1200);
+    }
+  };
+
+  const handleOpenReview = (request: any, stage: 'stage1' | 'stage2', action: 'approve' | 'reject') => {
+    setReviewingRequest(request);
+    setReviewStage(stage);
+    setReviewAction(action);
+    setReviewNotes('');
+    setReviewModalVisible(true);
+  };
+
+  const handleSubmitReview = async () => {
+    if (!reviewingRequest) return;
+    setReviewSubmitting(true);
+    try {
+      if (reviewStage === 'stage1') {
+        await axiosInstance.post(`/archive-access-requests/${reviewingRequest.id}/psychology-review`, {
+          action: reviewAction,
+          notes: reviewNotes.trim()
+        });
+        message.success(reviewAction === 'approve' ? '心理老师初审已通过，已流转中心主任终审' : '已初审驳回该申请');
+      } else {
+        await axiosInstance.post(`/archive-access-requests/${reviewingRequest.id}/admin-review`, {
+          action: reviewAction,
+          notes: reviewNotes.trim()
+        });
+        message.success(reviewAction === 'approve' ? '中心主任终审已批准，申请人已获得 7 天解密调阅权限' : '已终审驳回该申请');
+      }
+      setReviewModalVisible(false);
+      fetchRequests();
+      onRefreshData();
+    } catch (err: any) {
+      message.error(err?.response?.data?.error || '审批操作失败');
+    } finally {
+      setReviewSubmitting(false);
+    }
   };
 
   const handleExecuteArchive = async () => {
     setArchiving(true);
-    setTimeout(() => {
-      setArchiving(false);
-      message.success(`【${graduatingCohort}】共 480 份毕业生心理档案已成功加锁冷存储归档！`);
+    try {
+      if (axiosInstance) {
+        await axiosInstance.post('/students/archive/batch', {
+          cohort: graduatingCohort,
+          action: 'GRADUATION_COLD_STORAGE'
+        });
+      }
+      message.success(`【${graduatingCohort}】毕业生心理档案已成功执行加密冷存储归档！`);
       setArchiveModalVisible(false);
       onRefreshData();
-    }, 1500);
+    } catch (err: any) {
+      message.error(err?.response?.data?.error || '归档处理失败');
+    } finally {
+      setArchiving(false);
+    }
   };
+
+  const renderStatusTag = (status: string, expiresAt?: string) => {
+    switch (status) {
+      case 'PENDING_PSYCHOLOGY':
+        return <Tag color="blue" className="font-bold">待心理老师初审 (Stage 1)</Tag>;
+      case 'PENDING_ADMIN':
+        return <Tag color="purple" className="font-bold">心理初审通过 · 待主任终审 (Stage 2)</Tag>;
+      case 'APPROVED': {
+        const isExpired = expiresAt ? new Date(expiresAt).getTime() < Date.now() : false;
+        if (isExpired) {
+          return <Tag color="default" className="font-bold">已批准 · 7天调阅权限已到期</Tag>;
+        }
+        return <Tag color="green" className="font-bold">终审批准 · 7天解密调阅中</Tag>;
+      }
+      case 'REJECTED_PSYCHOLOGY':
+        return <Tag color="red" className="font-bold">心理老师初审驳回</Tag>;
+      case 'REJECTED_ADMIN':
+        return <Tag color="red" className="font-bold">中心主任终审驳回</Tag>;
+      default:
+        return <Tag>{status}</Tag>;
+    }
+  };
+
+  const isPsychologyTeacher = user?.role === 'psychology_teacher';
+  const isAdminOrLeader = user?.role === 'admin' || user?.role === 'moral_leader';
 
   return (
     <div className="space-y-8">
-      {/* Section 1: Decryption Approval Flow */}
-      <div className="glass-card p-6 rounded-3xl border border-white/10 space-y-6">
+      {/* Header bar */}
+      <div className="glass-card p-6 rounded-3xl border border-white/10 space-y-4">
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pb-4 border-b border-white/10">
           <div>
-            <h3 className="text-lg font-black text-white flex items-center gap-2">
-              <LockKeyhole size={20} className="text-[#00E5FF]" />
-              防标签化“解密审批流” (跨学段/分班无感交接)
+            <h3 className="text-xl font-black text-white flex items-center gap-2">
+              <LockKeyhole size={22} className="text-[#00E5FF]" />
+              心理档案两级解密调阅与合规冷存
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              新班主任默认仅具备【基础关爱视图】（风险等级+关怀建议），极力防范贴标签；深层诊断需申请解密审批
+            <p className="text-xs text-slate-400 mt-1">
+              实施“防贴标签”全流程保护：跨班/走班调阅需经【同年级心理老师初审】与【心理中心主任终审】两级授权，审批通过享有 7 天限时解密视角。
             </p>
           </div>
-          <Tag color="cyan" className="bg-[#00E5FF]/20 text-[#00E5FF] border-[#00E5FF]/40 font-mono font-bold px-3 py-1">
-            PRIVACY AUDIT VERIFIED
-          </Tag>
+          <div className="flex items-center gap-3">
+            <Button
+              type="primary"
+              onClick={() => setApplyModalVisible(true)}
+              className="bg-gradient-to-r from-[#00E5FF] to-[#00E676] text-black font-extrabold rounded-xl border-none shadow-[0_0_15px_rgba(0,229,255,0.3)] h-10 px-4 flex items-center gap-1.5"
+            >
+              <FileSearch size={16} /> 申请档案两级调阅
+            </Button>
+            {isAdminOrLeader && (
+              <Button
+                onClick={() => setArchiveModalVisible(true)}
+                className="bg-white/10 hover:bg-white/20 text-white rounded-xl border-white/20 h-10 px-4 flex items-center gap-1.5"
+              >
+                <Archive size={16} /> 毕业生档案冷存归档
+              </Button>
+            )}
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {decryptionList.map(item => (
-            <div key={item.id} className="p-5 rounded-2xl bg-white/[0.03] border border-white/10 hover:border-[#00E5FF]/40 transition-all space-y-3 relative">
-              <div className="flex justify-between items-start">
-                <div>
-                  <div className="font-extrabold text-white text-base flex items-center gap-2">
-                    {item.studentName}
-                    <span className="text-xs text-slate-400 font-normal">({item.prevClass} ➔ {item.currClass})</span>
-                  </div>
-                  <div className="text-xs text-slate-400 font-mono mt-0.5">学号: {item.studentNumber}</div>
-                </div>
-                <Tag color={item.riskLevel === '二级关注' ? 'orange' : 'blue'} className="font-bold">
-                  {item.riskLevel}
-                </Tag>
-              </div>
-
-              {/* Basic Care View */}
-              <div className="p-3 rounded-xl bg-black/40 border border-white/5 space-y-1 text-xs">
-                <div className="font-bold text-[#00E5FF] flex items-center gap-1">
-                  <ShieldCheck size={14} /> 基础关爱视图 (免打标签)
-                </div>
-                <p className="text-slate-300 leading-relaxed">{item.careGuide}</p>
-              </div>
-
-              {/* Full diagnostic note status */}
-              <div className="flex items-center justify-between text-xs pt-2">
-                <span className="text-slate-400 font-mono">
-                  {item.decrypted ? (
-                    <span className="text-[#00E676] flex items-center gap-1 font-bold">
-                      <CheckCircle2 size={12}/> {item.decryptedUntil}
-                    </span>
-                  ) : (
-                    <span className="text-slate-500 flex items-center gap-1">
-                      <LockKeyhole size={12}/> 深度诊断笔录已锁存
+        {/* Multi-role dynamic tabs */}
+        <Tabs
+          defaultActiveKey={isAdminOrLeader ? 'adminReview' : isPsychologyTeacher ? 'psychReview' : 'myRequests'}
+          items={[
+            ...(isPsychologyTeacher || isAdminOrLeader ? [{
+              key: 'psychReview',
+              label: (
+                <span className="flex items-center gap-1.5">
+                  <ShieldCheck size={16} />
+                  第一级初审 (心理老师)
+                  {pendingStage1.length > 0 && (
+                    <span className="px-1.5 py-0.2 text-[10px] bg-cyan-500 text-black font-bold rounded-full">
+                      {pendingStage1.length}
                     </span>
                   )}
                 </span>
+              ),
+              children: (
+                <div className="space-y-4 pt-2">
+                  <div className="text-xs text-slate-400 flex items-center gap-2">
+                    <AlertCircle size={14} className="text-cyan-400" />
+                    管辖年级心理老师初审待办：核对班主任调阅事由是否合规，初审通过后自动流转至心理中心主任终审。
+                  </div>
+                  <Table
+                    dataSource={pendingStage1}
+                    rowKey="id"
+                    loading={loading}
+                    pagination={{ pageSize: 10 }}
+                    className="custom-table"
+                    locale={{ emptyText: '当前年级暂无待心理老师初审的调阅申请' }}
+                    columns={[
+                      {
+                        title: '学生',
+                        render: (_, r) => (
+                          <div>
+                            <div className="font-bold text-white">{r.student?.name || '未知学生'}</div>
+                            <div className="text-xs text-slate-400">{r.student?.grade} {r.student?.class}</div>
+                          </div>
+                        )
+                      },
+                      {
+                        title: '申请人',
+                        render: (_, r) => (
+                          <div>
+                            <div className="text-slate-200">{r.applicantNameSnapshot || r.applicant?.name}</div>
+                            <Tag color="cyan" className="text-[10px] mt-0.5">{r.applicantRoleSnapshot || r.applicant?.role}</Tag>
+                          </div>
+                        )
+                      },
+                      {
+                        title: '申请事由',
+                        dataIndex: 'reason',
+                        render: (text) => <div className="text-xs text-slate-300 max-w-xs">{text}</div>
+                      },
+                      {
+                        title: '申请时间',
+                        dataIndex: 'requestedAt',
+                        render: (t) => <span className="text-xs text-slate-400 font-mono">{t ? new Date(t).toLocaleString('zh-CN', { hour12: false }) : '-'}</span>
+                      },
+                      {
+                        title: '初审操作',
+                        render: (_, r) => (
+                          <Space>
+                            <Button
+                              size="small"
+                              type="primary"
+                              onClick={() => handleOpenReview(r, 'stage1', 'approve')}
+                              className="bg-[#00E676] text-black font-bold rounded-lg border-none hover:bg-emerald-400"
+                            >
+                              初审通过
+                            </Button>
+                            <Button
+                              size="small"
+                              danger
+                              onClick={() => handleOpenReview(r, 'stage1', 'reject')}
+                              className="rounded-lg"
+                            >
+                              初审驳回
+                            </Button>
+                          </Space>
+                        )
+                      }
+                    ]}
+                  />
+                </div>
+              )
+            }] : []),
 
-                {!item.decrypted ? (
-                  <Button
-                    size="small"
-                    onClick={() => { setSelectedStudent(item); setRequestModalVisible(true); }}
-                    className="rounded-lg bg-[#00E5FF]/20 border-[#00E5FF]/40 text-[#00E5FF] font-bold hover:bg-[#00E5FF]"
-                  >
-                    申请解密调阅完整档案
-                  </Button>
-                ) : (
-                  <Button size="small" type="dashed" className="rounded-lg border-white/20 text-slate-300 text-xs">
-                    <Eye size={12}/> 查阅完整笔录
-                  </Button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+            ...(isAdminOrLeader ? [{
+              key: 'adminReview',
+              label: (
+                <span className="flex items-center gap-1.5">
+                  <LockKeyhole size={16} />
+                  第二级终审 (中心主任)
+                  {pendingStage2.length > 0 && (
+                    <span className="px-1.5 py-0.2 text-[10px] bg-amber-400 text-black font-bold rounded-full">
+                      {pendingStage2.length}
+                    </span>
+                  )}
+                </span>
+              ),
+              children: (
+                <div className="space-y-4 pt-2">
+                  <div className="text-xs text-slate-400 flex items-center gap-2">
+                    <AlertCircle size={14} className="text-amber-400" />
+                    心理中心主任/超级管理员终审待办：初审通过的调阅申请需由中心主任终审，批准后开启 7 天限时解密权限。
+                  </div>
+                  <Table
+                    dataSource={pendingStage2}
+                    rowKey="id"
+                    loading={loading}
+                    pagination={{ pageSize: 10 }}
+                    className="custom-table"
+                    locale={{ emptyText: '暂无待中心主任终审的调阅申请' }}
+                    columns={[
+                      {
+                        title: '学生',
+                        render: (_, r) => (
+                          <div>
+                            <div className="font-bold text-white">{r.student?.name}</div>
+                            <div className="text-xs text-slate-400">{r.student?.grade} {r.student?.class}</div>
+                          </div>
+                        )
+                      },
+                      {
+                        title: '申请人',
+                        render: (_, r) => (
+                          <div>
+                            <div className="text-slate-200">{r.applicantNameSnapshot || r.applicant?.name}</div>
+                            <Tag color="cyan" className="text-[10px] mt-0.5">{r.applicantRoleSnapshot || r.applicant?.role}</Tag>
+                          </div>
+                        )
+                      },
+                      {
+                        title: '申请事由',
+                        dataIndex: 'reason',
+                        render: (text) => <div className="text-xs text-slate-300 max-w-xs">{text}</div>
+                      },
+                      {
+                        title: '心理老师初审意见',
+                        render: (_, r) => (
+                          <div className="text-xs">
+                            <span className="text-[#00E676] font-bold">[{r.psychologyReviewerNameSnapshot || '心理老师'}]：</span>
+                            <span className="text-slate-300">{r.psychologyReviewNotes || '初审通过'}</span>
+                          </div>
+                        )
+                      },
+                      {
+                        title: '终审操作',
+                        render: (_, r) => (
+                          <Space>
+                            <Button
+                              size="small"
+                              type="primary"
+                              onClick={() => handleOpenReview(r, 'stage2', 'approve')}
+                              className="bg-gradient-to-r from-[#00E5FF] to-[#00E676] text-black font-extrabold rounded-lg border-none"
+                            >
+                              批准 (开通7天解密)
+                            </Button>
+                            <Button
+                              size="small"
+                              danger
+                              onClick={() => handleOpenReview(r, 'stage2', 'reject')}
+                              className="rounded-lg"
+                            >
+                              终审驳回
+                            </Button>
+                          </Space>
+                        )
+                      }
+                    ]}
+                  />
+                </div>
+              )
+            }] : []),
+
+            {
+              key: 'myRequests',
+              label: (
+                <span className="flex items-center gap-1.5">
+                  <FileSearch size={16} />
+                  我的调阅申请记录 ({myRequests.length})
+                </span>
+              ),
+              children: (
+                <div className="space-y-4 pt-2">
+                  <Table
+                    dataSource={myRequests}
+                    rowKey="id"
+                    loading={loading}
+                    pagination={{ pageSize: 10 }}
+                    className="custom-table"
+                    locale={{ emptyText: '您尚未提交过档案调阅申请' }}
+                    columns={[
+                      {
+                        title: '学生姓名',
+                        render: (_, r) => (
+                          <div>
+                            <span className="font-bold text-white">{r.student?.name}</span>
+                            <span className="text-xs text-slate-400 ml-2">({r.student?.grade} {r.student?.class})</span>
+                          </div>
+                        )
+                      },
+                      {
+                        title: '申请事由',
+                        dataIndex: 'reason',
+                        render: (t) => <span className="text-xs text-slate-300">{t}</span>
+                      },
+                      {
+                        title: '审批状态',
+                        render: (_, r) => renderStatusTag(r.status, r.expiresAt)
+                      },
+                      {
+                        title: '初审情况',
+                        render: (_, r) => (
+                          <div className="text-xs text-slate-400">
+                            {r.psychologyReviewerNameSnapshot ? (
+                              <span>{r.psychologyReviewerNameSnapshot}: {r.psychologyReviewNotes || '已处理'}</span>
+                            ) : '-'}
+                          </div>
+                        )
+                      },
+                      {
+                        title: '终审情况',
+                        render: (_, r) => (
+                          <div className="text-xs text-slate-400">
+                            {r.adminReviewerNameSnapshot ? (
+                              <span>{r.adminReviewerNameSnapshot}: {r.adminReviewNotes || '已处理'}</span>
+                            ) : '-'}
+                          </div>
+                        )
+                      },
+                      {
+                        title: '授权有效期至',
+                        dataIndex: 'expiresAt',
+                        render: (t) => t ? (
+                          <span className={`text-xs font-mono font-bold ${new Date(t).getTime() < Date.now() ? 'text-slate-500 line-through' : 'text-[#00E676]'}`}>
+                            {new Date(t).toLocaleString('zh-CN', { hour12: false })}
+                          </span>
+                        ) : '-'
+                      }
+                    ]}
+                  />
+                </div>
+              )
+            },
+
+            ...(isAdminOrLeader && allHistory.length > 0 ? [{
+              key: 'allHistory',
+              label: (
+                <span className="flex items-center gap-1.5">
+                  <Clock size={16} />
+                  全校调阅审批合规全景 ({allHistory.length})
+                </span>
+              ),
+              children: (
+                <div className="space-y-4 pt-2">
+                  <Table
+                    dataSource={allHistory}
+                    rowKey="id"
+                    pagination={{ pageSize: 15 }}
+                    className="custom-table"
+                    columns={[
+                      {
+                        title: '学生',
+                        render: (_, r) => <span>{r.student?.name} ({r.student?.grade} {r.student?.class})</span>
+                      },
+                      {
+                        title: '申请人',
+                        render: (_, r) => <span>{r.applicantNameSnapshot || r.applicant?.name} ({r.applicantRoleSnapshot})</span>
+                      },
+                      {
+                        title: '状态',
+                        render: (_, r) => renderStatusTag(r.status, r.expiresAt)
+                      },
+                      {
+                        title: '初审人',
+                        render: (_, r) => r.psychologyReviewerNameSnapshot || '-'
+                      },
+                      {
+                        title: '终审人',
+                        render: (_, r) => r.adminReviewerNameSnapshot || '-'
+                      },
+                      {
+                        title: '到期时间',
+                        dataIndex: 'expiresAt',
+                        render: (t) => t ? new Date(t).toLocaleString('zh-CN', { hour12: false }) : '-'
+                      }
+                    ]}
+                  />
+                </div>
+              )
+            }] : [])
+          ]}
+        />
       </div>
 
-      {/* Section 2: Graduation Cold Storage Archiving */}
-      <div className="glass-card p-6 rounded-3xl border border-white/10 space-y-6">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pb-4 border-b border-white/10">
-          <div>
-            <h3 className="text-lg font-black text-white flex items-center gap-2">
-              <Archive size={20} className="text-[#00E676]" />
-              毕业生档案冷存储归档 (Graduation Cold Storage)
-            </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              一键离校归档后，毕业班档案自动加密封存并停止动态风险计算，保留档案室专人调阅审计接口
-            </p>
-          </div>
-          <Button
-            type="primary"
-            onClick={() => setArchiveModalVisible(true)}
-            className="bg-gradient-to-r from-[#00E5FF] to-[#00E676] text-black font-extrabold rounded-xl h-10 px-6 border-none shadow-[0_0_15px_rgba(0,229,255,0.3)]"
-          >
-            📦 执行毕业生一键离校归档
-          </Button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-          <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/10 space-y-1">
-            <div className="font-bold text-white text-sm">2023级 (2023届毕业生)</div>
-            <div className="text-slate-400">已冷存归档 480 份 | 离校日期: 2026-06-30</div>
-            <Tag color="green" className="mt-2 font-bold">已加密封存</Tag>
-          </div>
-          <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/10 space-y-1">
-            <div className="font-bold text-white text-sm">2022级 (2022届毕业生)</div>
-            <div className="text-slate-400">已冷存归档 512 份 | 离校日期: 2025-06-30</div>
-            <Tag color="green" className="mt-2 font-bold">已加密封存</Tag>
-          </div>
-          <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/10 space-y-1">
-            <div className="font-bold text-white text-sm">2021级 (2021届毕业生)</div>
-            <div className="text-slate-400">已冷存归档 490 份 | 离校日期: 2024-06-30</div>
-            <Tag color="green" className="mt-2 font-bold">已加密封存</Tag>
-          </div>
-        </div>
-      </div>
-
-      {/* Decryption Request Modal */}
+      {/* Apply Modal */}
       <Modal
-        title={<span className="text-white font-extrabold text-lg">申请调阅【{selectedStudent?.studentName}】解密完整心理档案</span>}
-        open={requestModalVisible}
-        onCancel={() => setRequestModalVisible(false)}
+        title={<span className="text-white font-extrabold text-base flex items-center gap-2"><LockKeyhole size={18} className="text-[#00E5FF]"/> 申请调阅学生完整档案 (两级合规审批流)</span>}
+        open={applyModalVisible}
+        onCancel={() => setApplyModalVisible(false)}
         footer={null}
         className="glass-modal"
       >
-        <div className="space-y-4 text-xs mt-4">
-          <p className="text-slate-300">
-            依据校园心理档案保密管理规定，跨班级调阅过往深度心理诊疗笔录需经过【心理中心主任】审批，解密后将开放 7 天调阅期。
-          </p>
+        <div className="space-y-4 pt-3 text-xs">
+          <div className="p-3 rounded-xl bg-cyan-950/40 border border-cyan-500/20 text-cyan-200 leading-relaxed">
+            为防范“贴标签”与保护隐私，学生的深度心理诊疗笔录默认锁存。提交申请后将流转至【同年级专职心理老师初审】与【心理中心主任终审】，终审批准后开启 7 天限时解密视角。
+          </div>
 
           <div>
-            <label className="text-slate-300 font-semibold mb-1 block">申请调阅事由 (将写入审计日志)</label>
+            <label className="text-slate-300 font-bold block mb-1.5">选择目标学生 <span className="text-red-400">*</span></label>
+            <Select
+              showSearch
+              placeholder="搜索学生姓名、学号或班级"
+              value={selectedStudentId}
+              onChange={setSelectedStudentId}
+              className="w-full"
+              filterOption={(input, option: any) =>
+                (option?.children as unknown as string)?.toLowerCase().includes(input.toLowerCase())
+              }
+            >
+              {(studentsList || []).map(s => (
+                <Option key={s.id} value={s.id}>
+                  {s.name} - {s.grade} {s.class} ({s.studentNumber || `#${s.id}`})
+                </Option>
+              ))}
+            </Select>
+          </div>
+
+          <div>
+            <label className="text-slate-300 font-bold block mb-1.5">调阅必要性事由 (写入合规审计日志) <span className="text-red-400">*</span></label>
             <Input.TextArea
-              rows={3}
-              value={decryptionReason}
-              onChange={e => setDecryptionReason(e.target.value)}
-              placeholder="如: 该生新学期选课调整至本班后出现严重离群现象，需了解其此前在2401班的危机干预历史..."
+              rows={4}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="请详述调阅必要性。如：选课走班调入本班后出现严重情绪低落或孤立，需了解此前干预建议以制定关怀方案..."
               className="rounded-xl"
             />
           </div>
 
-          <div className="pt-2 flex justify-end gap-3">
-            <Button onClick={() => setRequestModalVisible(false)} className="rounded-xl border-white/20 text-slate-300">
+          <div className="flex justify-end gap-3 pt-3 border-t border-white/10">
+            <Button onClick={() => setApplyModalVisible(false)} className="rounded-xl border-white/20 text-slate-300">
               取消
             </Button>
             <Button
               type="primary"
-              onClick={handleApplyDecryption}
               loading={submitting}
+              onClick={handleApply}
               className="rounded-xl bg-gradient-to-r from-[#00E5FF] to-[#00E676] text-black font-bold border-none"
             >
-              提交中心主任审批
+              提交审批申请
             </Button>
           </div>
         </div>
       </Modal>
 
-      {/* Archive Modal */}
+      {/* Review Modal */}
       <Modal
-        title={<span className="text-white font-extrabold text-lg">执行毕业生一键冷存储归档</span>}
+        title={
+          <span className="text-white font-extrabold text-base flex items-center gap-2">
+            {reviewAction === 'approve' ? <CheckCircle2 size={18} className="text-[#00E676]"/> : <XCircle size={18} className="text-red-400"/>}
+            {reviewStage === 'stage1' ? '【第一级初审】专职心理老师审核' : '【第二级终审】心理中心主任终审'}
+          </span>
+        }
+        open={reviewModalVisible}
+        onCancel={() => setReviewModalVisible(false)}
+        footer={null}
+        className="glass-modal"
+      >
+        <div className="space-y-4 pt-3 text-xs">
+          {reviewingRequest && (
+            <div className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-1.5">
+              <div><span className="text-slate-400">申请学生：</span><span className="font-bold text-white">{reviewingRequest.student?.name} ({reviewingRequest.student?.grade} {reviewingRequest.student?.class})</span></div>
+              <div><span className="text-slate-400">申请人：</span><span className="text-cyan-300">{reviewingRequest.applicantNameSnapshot || reviewingRequest.applicant?.name}</span></div>
+              <div><span className="text-slate-400">调阅事由：</span><span className="text-slate-200">{reviewingRequest.reason}</span></div>
+              {reviewStage === 'stage2' && (
+                <div className="pt-1.5 border-t border-white/10 text-[#00E676]">
+                  初审老师意见：{reviewingRequest.psychologyReviewNotes || '初审同意流转终审'}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div>
+            <label className="text-slate-300 font-bold block mb-1.5">
+              {reviewAction === 'approve' ? '审核批准意见 / 指导建议' : '驳回原因说明'}
+            </label>
+            <Input.TextArea
+              rows={3}
+              value={reviewNotes}
+              onChange={(e) => setReviewNotes(e.target.value)}
+              placeholder={reviewAction === 'approve' ? '如：符合选课转班适应关怀需要，同意调阅' : '请说明驳回原因，如调阅事由不充分'}
+              className="rounded-xl"
+            />
+          </div>
+
+          <div className="flex justify-end gap-3 pt-3 border-t border-white/10">
+            <Button onClick={() => setReviewModalVisible(false)} className="rounded-xl border-white/20 text-slate-300">
+              取消
+            </Button>
+            <Button
+              type="primary"
+              danger={reviewAction === 'reject'}
+              loading={reviewSubmitting}
+              onClick={handleSubmitReview}
+              className={`rounded-xl font-bold border-none ${reviewAction === 'approve' ? 'bg-[#00E676] text-black hover:bg-emerald-400' : ''}`}
+            >
+              确认{reviewAction === 'approve' ? '通过' : '驳回'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Graduation Cold Storage Archiving Modal */}
+      <Modal
+        title={<span className="text-white font-extrabold text-base flex items-center gap-2"><Archive size={18} className="text-[#00E676]"/> 执行毕业生档案一键冷存储归档</span>}
         open={archiveModalVisible}
         onCancel={() => setArchiveModalVisible(false)}
         footer={null}
         className="glass-modal"
       >
-        <div className="space-y-4 text-xs mt-4">
-          <p className="text-slate-300">
-            请确认是否将毕业届批次心理档案进行全量加密封存？归档后将冻结风险评估计算，仅供档案室专人审计检索。
+        <div className="space-y-4 text-xs pt-3">
+          <p className="text-slate-300 leading-relaxed">
+            请确认是否将毕业届批次心理档案进行全量加密冷存储？归档后将冻结风险计算，仅供档案室专人持合规授权审计检索。
           </p>
 
           <div>
-            <label className="text-slate-300 font-semibold mb-1 block">选择毕业届批次</label>
+            <label className="text-slate-300 font-bold mb-1.5 block">选择毕业届批次</label>
             <Select
               value={graduatingCohort}
               onChange={setGraduatingCohort}
-              className="w-full h-11"
+              className="w-full"
             >
-              <Option value="2023级 (高三毕业批次)">2023级 (高三毕业批次)</Option>
-              <Option value="2023级 (高复毕业批次)">2023级 (高复毕业批次)</Option>
+              <Option value="23级">23级 (2023届毕业批次)</Option>
+              <Option value="24级">24级 (2024届应届批次)</Option>
+              <Option value="25级">25级 (2025届预归档)</Option>
             </Select>
           </div>
 
-          <div className="pt-2 flex justify-end gap-3">
+          <div className="flex justify-end gap-3 pt-3 border-t border-white/10">
             <Button onClick={() => setArchiveModalVisible(false)} className="rounded-xl border-white/20 text-slate-300">
               取消
             </Button>
@@ -261,9 +655,9 @@ export function DecryptionAndArchiveFlow({ axiosInstance, studentsList, onRefres
               type="primary"
               onClick={handleExecuteArchive}
               loading={archiving}
-              className="rounded-xl bg-[#00E676] text-black font-bold border-none"
+              className="rounded-xl bg-[#00E676] text-black font-bold border-none hover:bg-emerald-400"
             >
-              确认加密归档
+              确认加密冷存归档
             </Button>
           </div>
         </div>

@@ -1,38 +1,84 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from 'react-router-dom';
-import { Layout, Spin, Typography, Menu, Button, Drawer, Dropdown, Avatar, message, Card, Statistic, Row, Col, Space, Collapse, Tag, Table, Upload, Modal, Form, Input, Select, Switch, Badge, Timeline, List, Tabs, Radio, Checkbox, Tooltip, Segmented, Slider } from 'antd';
+import { Layout, Spin, Typography, Menu, Button, Drawer, Dropdown, Avatar, message, Card, Statistic, Row, Col, Space, Collapse, Tag, Table, Upload, Modal, Form, Input, Select, AutoComplete, Switch, Badge, Timeline, List, Tabs, Radio, Checkbox, Tooltip, Segmented, Slider, Image, Skeleton, Empty, ConfigProvider, theme as antdTheme } from 'antd';
 const Option = Select.Option as any;
-import { MenuOutlined, DashboardOutlined, UserOutlined, WarningOutlined, FileTextOutlined, LogoutOutlined, UploadOutlined, InboxOutlined, TeamOutlined, SearchOutlined, SafetyOutlined, MessageOutlined, AppstoreOutlined, SwapRightOutlined, PlusOutlined, CheckCircleFilled, CloseOutlined, ShareAltOutlined } from '@ant-design/icons';
+const AntImage = Image as any;
+import { MenuOutlined, DashboardOutlined, UserOutlined, WarningOutlined, FileTextOutlined, LogoutOutlined, UploadOutlined, InboxOutlined, TeamOutlined, SearchOutlined, SafetyOutlined, MessageOutlined, AppstoreOutlined, SwapRightOutlined, PlusOutlined, CheckCircleFilled, CloseOutlined, ShareAltOutlined, RobotOutlined, EditOutlined } from '@ant-design/icons';
 import { motion, AnimatePresence } from 'motion/react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell } from 'recharts';
-import { Activity, ShieldAlert, Users, BrainCircuit, FileText, MessageCircle, MoreHorizontal, TrendingUp, Layers, FolderOpen, Hexagon, Sparkles, Box, LayoutGrid, LockKeyhole } from 'lucide-react';
+import { Activity, ShieldAlert, Users, BrainCircuit, FileText, MessageCircle, MoreHorizontal, TrendingUp, Layers, FolderOpen, Hexagon, Sparkles, Box, LayoutGrid, LockKeyhole, Bot, History as HistoryIcon, AlertTriangle } from 'lucide-react';
 import axios from 'axios';
+import dayjs from 'dayjs';
 import * as XLSX from 'xlsx';
 import { PSYCHO_TESTS } from './data/psychoTests';
 import { RoleWorkbenches } from './components/RoleWorkbenches';
 import { CrisisSOPModal } from './components/CrisisSOPModal';
 import { DecryptionAndArchiveFlow } from './components/DecryptionAndArchiveFlow';
+import AiConfigManagement from './components/AiConfigManagement';
+import AIInterpretationCard from './components/AIInterpretationCard';
+import StudentAssessmentView from './components/StudentAssessmentView';
+import MainLayout, { PageTransition } from './components/MainLayout';
+import StudentList from './components/StudentList';
+import StudentAIAnalysisModal from './components/StudentAIAnalysisModal';
+import { RiskCasePanel } from './components/RiskCasePanel';
+import { RiskSignalCenter } from './components/RiskSignalCenter';
+import { StudentRiskCaseHistory } from './components/StudentRiskCaseHistory';
+import { RiskLevelTimeline } from './components/RiskLevelTimeline';
+import { StudentRiskTimeline } from './components/StudentRiskTimeline';
+import { StudentRiskTrend } from './components/StudentRiskTrend';
+import { StudentRiskEvidence } from './components/StudentRiskEvidence';
+import { StudentRiskAnomalies } from './components/StudentRiskAnomalies';
+import { StudentAiCaseSummary } from './components/StudentAiCaseSummary';
+import { StudentAIPayload } from './hooks/useStudentAI';
+import { escapeHtml } from './utils/escape';
+import { getDefaultCampusForGrade } from './utils/gradeCampus';
+import { isFullBusinessRoleUI } from './utils/roleAccess';
 
 const { Header, Sider, Content } = Layout;
 const { Panel } = Collapse;
 
 // --- Auth Context Mock ---
-const getAuthData = () => {
-  const token = localStorage.getItem('token');
-  const userStr = localStorage.getItem('user');
-  return {
-    token,
-    user: userStr ? JSON.parse(userStr) : null,
-  };
+// Default Student Avatar SVG (Crisp, High-Quality Vector)
+export const DEFAULT_STUDENT_AVATAR = "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cdefs%3E%3ClinearGradient id='avatar_grad' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23E0F2FE'/%3E%3Cstop offset='50%25' stop-color='%23F0FDF4'/%3E%3Cstop offset='100%25' stop-color='%23F1F5F9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='128' height='128' rx='24' fill='url(%23avatar_grad)'/%3E%3Ccircle cx='64' cy='46' r='22' fill='%230284C7' fill-opacity='0.85'/%3E%3Cpath d='M28 108c0-19.882 16.118-36 36-36s36 16.118 36 36z' fill='%230284C7' fill-opacity='0.85'/%3E%3C/svg%3E";
+
+export const getFileUrl = (url?: string | null) => {
+  if (!url) return '';
+  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:') || url.startsWith('blob:')) return url;
+  if (url.startsWith('/')) return url;
+  return `/${url}`;
 };
 
-const logout = () => {
+export const handleAvatarError = (e: React.SyntheticEvent<HTMLImageElement, Event>) => {
+  const img = e.currentTarget;
+  if (img.src !== DEFAULT_STUDENT_AVATAR) {
+    img.onerror = null;
+    img.src = DEFAULT_STUDENT_AVATAR;
+  }
+};
+
+export const getAuthData = () => {
+  const token = localStorage.getItem('token');
+  const userStr = localStorage.getItem('user');
+  if (!token || !userStr || userStr === 'undefined' || userStr === 'null') {
+    return { token: null, user: null };
+  }
+  try {
+    const user = JSON.parse(userStr);
+    return { token, user };
+  } catch (e) {
+    console.error('Failed to parse user from localStorage:', e);
+    localStorage.removeItem('user');
+    return { token: null, user: null };
+  }
+};
+
+export const logout = () => {
   localStorage.removeItem('token');
   localStorage.removeItem('user');
   window.location.href = '/login';
 };
 
-const axiosInstance = axios.create({
+export const axiosInstance = axios.create({
   baseURL: '/api'
 });
 axiosInstance.interceptors.request.use(config => {
@@ -41,219 +87,22 @@ axiosInstance.interceptors.request.use(config => {
   return config;
 });
 axiosInstance.interceptors.response.use(res => res, err => {
-  if (err.response?.status === 401) logout();
+  const status = err.response?.status;
+  const errorCode = err.response?.data?.errorCode;
+  // 严格杜绝第三方外部服务错误 (如 AI_PROVIDER_ERROR) 误触发站内用户退出登录
+  if (errorCode === 'AI_PROVIDER_ERROR') {
+    return Promise.reject(err);
+  }
+  // 仅在真实站内认证失效时退出登录
+  if (status === 401) {
+    if (errorCode === 'AUTH_REQUIRED' || errorCode === 'AUTH_INVALID' || !errorCode) {
+      logout();
+    }
+  }
   return Promise.reject(err);
 });
 
 // --- Components ---
-
-function PageTransition({ children }: { children: React.ReactNode }) {
-  const location = useLocation();
-  return (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key={location.pathname}
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -10 }}
-        transition={{ duration: 0.2 }}
-        className="h-full"
-      >
-        {children}
-      </motion.div>
-    </AnimatePresence>
-  );
-}
-
-
-function MainLayout({ children }: { children: React.ReactNode }) {
-  const [collapsed, setCollapsed] = useState(window.innerWidth < 768);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [accountModalVisible, setAccountModalVisible] = useState(false);
-  const [accountForm] = Form.useForm();
-  
-  const navigate = useNavigate();
-  const location = useLocation();
-  const { user } = getAuthData();
-
-  useEffect(() => {
-    const handleResize = () => setCollapsed(window.innerWidth < 768);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  const menuItems = [
-    { key: '/', icon: <DashboardOutlined />, label: '工作台' },
-    { key: '/students', icon: <UserOutlined />, label: '档案全库' },
-    { key: '/structure', icon: <TeamOutlined />, label: '学校架构与走班' },
-    { key: '/warnings', icon: <ShieldAlert size={16}/>, label: '预警中心' },
-    { key: '/consultations', icon: <MessageCircle size={16}/>, label: user?.role === 'psychology_teacher' || user?.role === 'admin' ? '咨询记录' : '谈心谈话' },
-    { key: '/tests', icon: <BrainCircuit size={16}/>, label: '心理测评' },
-    { key: '/tracking', icon: <Activity size={16}/>, label: '高危跟踪' },
-    { key: '/incidents', icon: <WarningOutlined />, label: '危机事件与 SOP' },
-    { key: '/users', icon: <Users size={16}/>, label: '用户管理' },
-    { key: '/audit', icon: <FileTextOutlined />, label: '审计日志' },
-  ].filter(item => {
-      const role = user?.role;
-      if (role === 'admin') return true;
-
-      // System admin only items
-      if (item.key === '/users' || item.key === '/audit') {
-          return false;
-      }
-
-      // School Structure & Transfer module
-      if (item.key === '/structure') {
-          return role === 'psychology_teacher' || role === 'grade_director' || role === 'grade_admin' || role === 'moral_leader';
-      }
-
-      // Individual consultations / deep clinical tests / high-risk tracking are hidden from grade director
-      if (item.key === '/consultations' || item.key === '/tests' || item.key === '/tracking') {
-          if (role === 'grade_director' || role === 'grade_admin' || role === 'moral_leader') {
-              return false;
-          }
-      }
-
-      return true;
-  });
-
-  const onMenuClick = (e: any) => {
-    navigate(e.key);
-    if (window.innerWidth < 768) setMobileOpen(false);
-  };
-
-  const handleAccountSave = async (values: any) => {
-      try {
-          const payload = { ...values };
-          if (!payload.password) delete payload.password;
-          await axiosInstance.put(`/users/${user?.id}`, payload);
-          message.success('账户修改成功，请重新登录');
-          setAccountModalVisible(false);
-          setTimeout(logout, 1500);
-      } catch (err) {
-          message.error('账户保存失败');
-      }
-  };
-
-  const activeKey = location.pathname.startsWith('/students') ? '/students' : location.pathname;
-
-  const siderContent = (
-    <motion.div initial={{x: -260}} animate={{x: 0}} transition={{type: 'spring', stiffness: 300, damping: 30}} className="flex flex-col h-full bg-[#0E1526]/90 backdrop-blur-2xl border-r border-white/10" style={{ fontFamily: 'PingFang SC, HarmonyOS Sans, ui-sans-serif, system-ui, sans-serif' }}>
-      <div className="h-20 flex items-center justify-between px-6 border-b border-white/10">
-        <div className="flex items-center gap-3">
-           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#00E5FF] to-[#00E676] text-black flex items-center justify-center shadow-[0_0_15px_rgba(0,229,255,0.4)]">
-              <ShieldAlert size={20} strokeWidth={2.5} />
-           </div>
-           <div>
-             <h1 className="text-lg font-black text-white tracking-wide flex items-center gap-1.5">
-               心语守护
-               <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#00E5FF]/20 text-[#00E5FF] border border-[#00E5FF]/40 font-mono">3D</span>
-             </h1>
-             <p className="text-[11px] text-slate-400 font-mono tracking-wider">PSYCHO GUARD</p>
-           </div>
-        </div>
-      </div>
-      <div className="flex-1 overflow-y-auto px-3 py-4 custom-scrollbar">
-        <Menu
-          mode="inline"
-          selectedKeys={[activeKey]}
-          onClick={onMenuClick}
-          items={menuItems}
-          className="border-none bg-transparent"
-          theme="dark"
-        />
-      </div>
-      <div className="p-4 text-center text-xs text-slate-500 font-mono border-t border-white/10">
-         © 2026 Psycho Guard System
-      </div>
-    </motion.div>
-  );
-
-  return (
-    <Layout className="min-h-screen bg-[#0A0D14] text-slate-100">
-      {window.innerWidth > 768 ? (
-        <Sider trigger={null} collapsible collapsed={collapsed} theme="dark" className="shadow-[4px_0_24px_rgba(0,0,0,0.4)] z-10 !bg-[#0E1526]/90 border-r border-white/10" width={260}>
-          {siderContent}
-        </Sider>
-      ) : (
-        <Drawer
-          placement="left"
-          closable={false}
-          onClose={() => setMobileOpen(false)}
-          open={mobileOpen}
-          styles={{ body: { padding: 0, backgroundColor: '#0E1526' } }}
-        >
-          {siderContent}
-        </Drawer>
-      )}
-      
-      <Layout className="bg-[#0A0D14] min-h-screen relative overflow-hidden">
-        {/* Background ambient radial glow effects */}
-        <div className="fixed -top-40 -left-40 w-96 h-96 bg-[#00E5FF]/10 rounded-full blur-[120px] pointer-events-none z-0" />
-        <div className="fixed -bottom-40 -right-40 w-96 h-96 bg-[#00E676]/10 rounded-full blur-[120px] pointer-events-none z-0" />
-
-        <Header className="bg-[#0A0D14]/80 backdrop-blur-xl px-6 shadow-2xl flex items-center justify-between z-10 border-b border-white/10 h-20">
-          <div className="flex items-center gap-4">
-            <Button
-              type="text"
-              icon={<MenuOutlined />}
-              onClick={() => window.innerWidth > 768 ? setCollapsed(!collapsed) : setMobileOpen(true)}
-              className="text-xl text-slate-300 hover:text-cyan-400 hover:bg-white/5 rounded-xl w-10 h-10 flex items-center justify-center border border-white/10"
-            />
-            <div className="hidden sm:flex items-center gap-2 text-xs text-slate-400 font-mono">
-              <span className="w-2 h-2 rounded-full bg-[#00E676] status-pulse-green inline-block" />
-              <span>系统运行正常 | 高科技心理防护架构</span>
-            </div>
-          </div>
-          <div className="flex items-center gap-4">
-            <span className="text-slate-300 font-medium hidden sm:inline-flex items-center gap-2 px-4 py-1.5 bg-white/[0.04] rounded-full text-xs border border-white/10 shadow-inner">
-              <span className="w-2 h-2 rounded-full bg-[#00E5FF]" />
-              {user?.role === 'admin' ? '系统管理员' : (user?.role === 'grade_director' || user?.role === 'grade_admin') ? `年级管理员 (${user?.grade || '全部'})` : user?.role === 'psychology_teacher' ? `心理教师 (${user?.grade || user?.assignedGrades?.join(',') || '全校'})` : '班主任'}
-            </span>
-            <Dropdown
-              menu={{
-                items: [
-                  { key: 'account', icon: <UserOutlined />, label: '账户设置', onClick: () => { accountForm.setFieldsValue(user); setAccountModalVisible(true); } },
-                  { type: 'divider' },
-                  { key: 'logout', icon: <LogoutOutlined className="text-red-400" />, label: <span className="text-red-400 font-medium">退出登录</span>, onClick: logout }
-                ]
-              }}
-              placement="bottomRight"
-              trigger={['click']}
-            >
-              <div className="flex items-center gap-3 cursor-pointer hover:bg-white/[0.08] p-1.5 pr-4 rounded-full transition-all border border-white/10 shadow-lg">
-                <Avatar size="large" className="bg-gradient-to-br from-[#00E5FF] to-[#00E676] text-black font-extrabold shadow-md">{user?.name?.[0]?.toUpperCase() || user?.username?.[0]?.toUpperCase()}</Avatar>
-                <div className="hidden md:flex flex-col">
-                   <span className="text-sm font-bold text-white leading-tight">{user?.name || user?.username}</span>
-                   <span className="text-[11px] text-cyan-400 font-mono">ONLINE</span>
-                </div>
-              </div>
-            </Dropdown>
-          </div>
-        </Header>
-        <Content className="m-4 md:m-8 md:mt-8 p-0 relative z-10">
-          <div className="bg-[#0D1424]/80 backdrop-blur-2xl md:rounded-[36px] rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.5)] border border-white/10 min-h-[calc(100vh-130px)] overflow-hidden layout-wrapper pb-10">
-            <PageTransition>
-              {children}
-            </PageTransition>
-          </div>
-        </Content>
-      </Layout>
-
-      <Modal title={<span className="font-extrabold text-white text-xl tracking-tight">账户设置</span>} open={accountModalVisible} onCancel={() => setAccountModalVisible(false)} footer={null} forceRender className="glass-modal">
-         <Form form={accountForm} layout="vertical" onFinish={handleAccountSave} className="mt-6">
-             <Form.Item name="username" label={<span className="font-semibold text-slate-300">登录账号</span>}><Input disabled className="rounded-xl h-11" /></Form.Item>
-             <Form.Item name="name" label={<span className="font-semibold text-slate-300">显示姓名</span>} rules={[{required:true}]}><Input className="rounded-xl h-11" /></Form.Item>
-             <Form.Item name="password" label={<span className="font-semibold text-slate-300">新密码 <span className="text-slate-500 font-normal text-xs">(不修改请留空)</span></span>}><Input.Password className="rounded-xl h-11" placeholder="********" /></Form.Item>
-             <Form.Item className="mt-8 mb-2 flex justify-end gap-3">
-                <Button onClick={() => setAccountModalVisible(false)} className="rounded-full h-10 px-6 font-medium border-white/20 text-slate-300">取消</Button>
-                <Button type="primary" htmlType="submit" className="rounded-full h-10 px-8 font-bold shadow-md bg-gradient-to-r from-[#00E5FF] to-[#00E676] text-black border-none">保存更改</Button>
-             </Form.Item>
-         </Form>
-      </Modal>
-    </Layout>
-  );
-}
 
 function Dashboard() {
   const { user } = getAuthData();
@@ -409,9 +258,8 @@ function Dashboard() {
 
 function Login() {
   const [loading, setLoading] = useState(false);
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('123456');
-  const [verificationCode, setVerificationCode] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const navigate = useNavigate();
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -474,18 +322,6 @@ function Login() {
                 className="appearance-none block w-full px-4 py-3 bg-white/[0.05] border border-white/10 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-[#00E5FF] focus:ring-1 focus:ring-[#00E5FF] text-sm font-medium transition-all"
               />
             </div>
-            
-            <div>
-              <label className="block text-xs font-mono font-medium text-slate-300 mb-1.5">安全验证码</label>
-              <input
-                type="text"
-                autoComplete="off"
-                value={verificationCode}
-                onChange={e => setVerificationCode(e.target.value)}
-                placeholder="请输入验证码 (任意字符)"
-                className="appearance-none block w-full px-4 py-3 bg-white/[0.05] border border-white/10 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-[#00E5FF] focus:ring-1 focus:ring-[#00E5FF] text-sm font-medium transition-all"
-              />
-            </div>
 
             <div className="pt-2">
               <Button 
@@ -517,295 +353,28 @@ const WarningLevelTag = ({ level, className = '' }: { level: number, className?:
 };
 
 
-function StudentList() {
-  const [students, setStudents] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const navigate = useNavigate();
-
-  const [transferModalVisible, setTransferModalVisible] = useState(false);
-  const [selectedStudent, setSelectedStudent] = useState<any>(null);
-  const [createModalVisible, setCreateModalVisible] = useState(false);
-  const [form] = Form.useForm();
-  
-  const [searchWord, setSearchWord] = useState('');
-  const [filterGrade, setFilterGrade] = useState('');
-
-  const loadStudents = () => {
-    axiosInstance.get('/students').then(res => {
-      setStudents(Array.isArray(res.data) ? res.data : []);
-      setLoading(false);
-    }).catch(() => setLoading(false));
-  };
-
-  useEffect(() => { loadStudents(); }, []);
-
-  const handleCreate = async (values: any) => {
-      try {
-          await axiosInstance.post('/students', values);
-          message.success('创建成功');
-          setCreateModalVisible(false);
-          loadStudents();
-          form.resetFields();
-      } catch (err) {
-          message.error('创建失败');
-      }
-  };
-
-  const handleExport = () => {
-    const ws = XLSX.utils.json_to_sheet(students.map(s => ({
-       ID: s.studentNumber, '姓名': s.name, '年级': s.grade, '班级': s.class, '性别': s.gender
-    })));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "档案");
-    XLSX.writeFile(wb, "学生档案_导出.xlsx");
-  };
-
-  const handleImport = async (e: any) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async (evt: any) => {
-      try {
-        const bstr = evt.target.result;
-        const wb = XLSX.read(bstr, { type: 'binary' });
-        const wsname = wb.SheetNames[0];
-        const ws = wb.Sheets[wsname];
-        const data = XLSX.utils.sheet_to_json(ws);
-        let successCount = 0;
-        for (let row of data as any[]) {
-          const studentPayload = {
-            studentNumber: row['ID']?.toString() || row['学号']?.toString() || Date.now().toString(),
-            name: row['姓名'],
-            grade: row['年级']?.toString(),
-            class: row['班级']?.toString(),
-            gender: row['性别'],
-          };
-          if (studentPayload.studentNumber && studentPayload.name) {
-             await axiosInstance.post('/students', studentPayload);
-             successCount++;
-          }
-        }
-        message.success(`成功导入 ${successCount} 名学生`);
-        loadStudents();
-      } catch (err) {
-        message.error('导入失败，请检查文件格式');
-      }
-    };
-    reader.readAsBinaryString(file);
-    e.target.value = '';
-  };
-
-  const handleTransfer = async (values: any) => {
-     try {
-       await axiosInstance.post('/students', { id: selectedStudent.id, grade: values.grade, class: values.class });
-       message.success('调班成功');
-       setTransferModalVisible(false);
-       loadStudents();
-     } catch (err) {
-       message.error('调班失败');
-     }
-  };
-
-  const { user } = getAuthData();
-  const userAssignedGrades: string[] = Array.isArray(user?.assignedGrades) && user.assignedGrades.length > 0
-    ? user.assignedGrades
-    : (user?.grade ? user.grade.split(',').map((g: string) => g.trim()).filter(Boolean) : []);
-
-  const grades = Array.from(new Set(students.map((s:any)=>s.grade))).sort();
-  const filteredStudents = students.filter(s => {
-     // Respect Psychology Teacher Multi-Grade Scope
-     if (user?.role === 'psychology_teacher' && userAssignedGrades.length > 0) {
-        const match = userAssignedGrades.some(ag => s.grade?.includes(ag) || ag.includes(s.grade));
-        if (!match) return false;
-     }
-     return (!filterGrade || s.grade === filterGrade) &&
-      (!searchWord || (s.name?.includes(searchWord) || s.studentNumber?.includes(searchWord) || s.class?.includes(searchWord)));
-  });
-
-  const containerVariants = { hidden: { opacity: 0 }, show: { opacity: 1, transition: { staggerChildren: 0.05 } } };
-  const itemVariants = { hidden: { opacity: 0, y: 20 }, show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 300, damping: 24 } } };
-
-  return (
-    <div className="p-4 md:p-8 bg-[#FAFAF9] min-h-screen font-sans">
-      <div className="max-w-7xl mx-auto flex flex-col gap-8">
-        
-        {/* Bento Toolbar */}
-        <div className="bg-white rounded-[24px] p-6 shadow-sm border border-[#E7E5E4] flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-           <div>
-              <Typography.Title level={2} className="!mb-1 font-extrabold tracking-tight text-[#1C1917]">档案全库</Typography.Title>
-              <div className="text-[#A8A29E] text-sm font-medium">当前在校总数 <span className="text-[#0284C7] font-bold ml-1">{students.length}</span> 人</div>
-           </div>
-           <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-               <div className="bg-[#F5F5F4]/80 rounded-2xl border border-[#E7E5E4] flex p-1 flex-1 md:flex-none hover:bg-white transition-colors duration-300 hover:shadow-sm">
-                   <Select placeholder="全校年级" allowClear onChange={setFilterGrade} className="w-28 bg-transparent" variant="borderless" popupMatchSelectWidth={false}>
-                     {grades.map(g => <Option key={g as string} value={g as string}>{g as string}</Option>)}
-                   </Select>
-                   <div className="w-[1px] h-6 bg-[#E7E5E4] my-auto mx-1"></div>
-                   <Input.Search placeholder="搜索姓名或学号..." allowClear onSearch={setSearchWord} style={{ width: 180 }} variant="borderless" className="bg-transparent" />
-               </div>
-               
-               <div className="flex gap-2">
-                 <label className="flex items-center justify-center px-4 py-2 bg-white border border-[#E7E5E4] hover:shadow-md text-[#57534E] text-sm font-medium rounded-full cursor-pointer transition-all active:scale-95">
-                    批量导入<input type="file" accept=".xlsx,.xls" hidden onChange={handleImport} />
-                 </label>
-                 <motion.button whileTap={{ scale: 0.95 }} onClick={handleExport} className="px-4 py-2 bg-white border border-[#E7E5E4] hover:shadow-md text-[#57534E] text-sm font-medium rounded-full transition-all">导出</motion.button>
-                 <motion.button whileTap={{ scale: 0.95 }} className="px-5 py-2 bg-gradient-to-r from-[#0284C7] to-[#14B8A6] hover:shadow-lg text-white text-sm font-bold rounded-full shadow-md transition-all shadow-[#0284C7]/20 border border-transparent" onClick={() => setCreateModalVisible(true)}>＋ 新增学生</motion.button>
-               </div>
-           </div>
-        </div>
-
-        {/* Bento Grid layout */}
-        {loading ? (
-             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-               {[1,2,3,4,5,6,7,8].map(i => (
-                 <div key={i} className="bg-white p-6 rounded-[24px] shadow-sm border border-[#E7E5E4] flex flex-col gap-4 animate-pulse h-[160px]">
-                   <div className="flex gap-4">
-                     <div className="w-12 h-12 bg-[#F5F5F4] rounded-full"></div>
-                     <div className="flex-1 space-y-2 mt-1">
-                       <div className="h-4 bg-[#E7E5E4] rounded-md w-20"></div>
-                       <div className="h-3 bg-[#F5F5F4] rounded-md w-16"></div>
-                     </div>
-                   </div>
-                   <div className="mt-auto flex justify-between">
-                     <div className="h-6 w-16 bg-[#F5F5F4] rounded-md"></div>
-                     <div className="h-6 w-16 bg-[#F5F5F4] rounded-full"></div>
-                   </div>
-                 </div>
-               ))}
-             </div>
-        ) : (
-          <motion.div variants={containerVariants} initial="hidden" animate="show" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-             {filteredStudents.map((s: any) => (
-                <motion.div 
-                   key={s.id} 
-                   variants={itemVariants} 
-                   layoutId={`student-card-${s.id}`}
-                   className="bg-white/80 backdrop-blur-xl rounded-[24px] shadow-[0_4px_24px_rgba(0,0,0,0.02)] border border-[#E7E5E4] p-6 hover:-translate-y-1 hover:shadow-[0_20px_40px_rgba(2,132,199,0.05)] hover:border-[#BAE6FD] transition-all duration-300 relative group flex flex-col justify-between h-[160px] overflow-hidden"
-                >
-                   {/* Background Glow */}
-                   <div className="absolute -right-8 -top-8 w-32 h-32 bg-[#E0F2FE]/40 rounded-full blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"></div>
-
-                   <div className="flex justify-between items-start relative z-10">
-                       <div className="flex items-center gap-4 cursor-pointer flex-1" onClick={() => navigate('/students/' + s.id)}>
-                          <motion.div layoutId={`student-avatar-${s.id}`} className="w-14 h-14 rounded-[16px] overflow-hidden flex-shrink-0 bg-gradient-to-br from-[#E0F2FE] via-[#F0FDF4] to-[#F1F5F9] flex items-center justify-center border border-white shadow-sm font-bold text-[#0284C7] text-xl">
-                             {s.photoUrl ? (
-                                <img src={s.photoUrl} alt="avatar" className="w-full h-full object-cover" />
-                             ) : s.name[0]}
-                          </motion.div>
-                          <div className="flex-1 min-w-0 pr-2">
-                             <h4 className="font-extrabold text-[#1C1917] text-xl truncate flex items-center gap-2">
-                               {s.name}
-                               {s.warningLevel > 0 && <div className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse flex-shrink-0 shadow-[0_0_8px_rgba(239,68,68,0.8)]"></div>}
-                             </h4>
-                             <p className="text-xs font-semibold text-[#A8A29E] truncate mt-1 tracking-wide">{s.grade} <span className="opacity-70 mx-0.5">•</span> {s.class}</p>
-                          </div>
-                       </div>
-                       
-                       <Dropdown 
-                           menu={{
-                             items: [
-                               { key: '1', label: '调换班级', onClick: () => { setSelectedStudent(s); setTransferModalVisible(true); } }
-                             ]
-                           }} 
-                           trigger={['click']}
-                       >
-                         <div className="text-[#D6D3D1] hover:text-[#57534E] cursor-pointer p-2 transition-colors active:scale-95 text-xl -mr-2 -mt-2 bg-white rounded-full">
-                           <MoreHorizontal size={20} strokeWidth={2.5} />
-                         </div>
-                       </Dropdown>
-                   </div>
-                   
-                   <div className="flex justify-between items-center mt-auto pt-4 border-t border-[#E7E5E4]/50 transition-colors group-hover:border-[#0284C7]/20 relative z-10">
-                      <div className="flex items-center gap-2.5">
-                         {s._count?.tests > 0 && (
-                            <Tooltip title={`测评记录: ${s._count.tests}`}>
-                                <div className="flex items-center gap-1.5 text-xs font-bold text-[#10B981] bg-[#ECFDF5] border border-[#10B981]/20 px-2 py-1 rounded-lg">
-                                  <FileText size={12} strokeWidth={3} /> {s._count.tests}
-                                </div>
-                            </Tooltip>
-                         )}
-                         {s._count?.consultations > 0 && (
-                            <Tooltip title={`咨询记录: ${s._count.consultations}`}>
-                                <div className="flex items-center gap-1.5 text-xs font-bold text-[#0284C7] bg-[#F0F9FF] border border-[#0284C7]/20 px-2 py-1 rounded-lg">
-                                  <MessageCircle size={12} strokeWidth={3} /> {s._count.consultations}
-                                </div>
-                            </Tooltip>
-                         )}
-                         {(!s._count?.tests && !s._count?.consultations) && (
-                            <span className="text-xs text-[#D6D3D1] font-medium">暂无活动记录</span>
-                         )}
-                      </div>
-                      
-                      <div className="flex items-center gap-1.5 text-[11px] font-mono font-medium text-[#A8A29E] bg-[#FAFAF9] px-2 py-1 rounded-md border border-[#E7E5E4]/60">
-                         <UserOutlined className="opacity-50" />
-                         {s.studentNumber.slice(-6)}
-                      </div>
-                   </div>
-                </motion.div>
-             ))}
-          </motion.div>
-        )}
-      </div>
-
-      <Modal title="调换班级" open={transferModalVisible} onCancel={() => setTransferModalVisible(false)} footer={null} forceRender>
-         <Form layout="vertical" onFinish={handleTransfer}>
-            <Form.Item name="grade" label="新年级" rules={[{required:true}]}><Input placeholder="如：23级" /></Form.Item>
-            <Form.Item name="class" label="新班级" rules={[{required:true}]}><Input placeholder="如：2301班" /></Form.Item>
-            <Form.Item><Button type="primary" htmlType="submit" className="w-full">保存变动</Button></Form.Item>
-         </Form>
-      </Modal>
-
-      <Modal title="新增学生个人档案" open={createModalVisible} onCancel={() => setCreateModalVisible(false)} footer={null} destroyOnClose forceRender>
-         <Form form={form} layout="vertical" onFinish={handleCreate} className="mt-4">
-            <Form.Item name="name" label="学生姓名" rules={[{ required: true, message: '请输入学生姓名' }]}>
-               <Input placeholder="如：张三" className="rounded-xl h-10" />
-            </Form.Item>
-            <div className="grid grid-cols-2 gap-4">
-               <Form.Item name="grade" label="年级 (入学年份)" rules={[{ required: true, message: '请选择年级' }]}>
-                  <Select placeholder="请选择年级" options={[
-                     { label: '23级 (2023年入学)', value: '23级' },
-                     { label: '24级 (2024年入学)', value: '24级' },
-                     { label: '25级 (2025年入学)', value: '25级' },
-                     { label: '26级 (2026年入学)', value: '26级' },
-                  ]} className="h-10" />
-               </Form.Item>
-               <Form.Item name="class" label="班级" rules={[{ required: true, message: '请输入班级' }]}>
-                  <Input placeholder="如：2301班" className="rounded-xl h-10" />
-               </Form.Item>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-               <Form.Item name="gender" label="性别" initialValue="男">
-                  <Select options={[{ label: '男', value: '男' }, { label: '女', value: '女' }]} className="h-10" />
-               </Form.Item>
-               <Form.Item name="studentNumber" label="学号 (可选)">
-                  <Input placeholder="可留空自动生成" className="rounded-xl h-10" />
-               </Form.Item>
-            </div>
-            <Form.Item className="mt-6 mb-0">
-               <Button type="primary" htmlType="submit" className="w-full rounded-full h-11 bg-indigo-600 font-bold shadow-md">保存并建立档案</Button>
-            </Form.Item>
-         </Form>
-      </Modal>
-    </div>
-  );
-}
-
 function WarningCenter() {
   const navigate = useNavigate();
   const [warnings, setWarnings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [updateModalVisible, setUpdateModalVisible] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState<any>(null);
+  const [activeView, setActiveView] = useState<'cases' | 'signals' | 'students'>('signals');
   const [updateForm] = Form.useForm();
+  const { user } = getAuthData();
+  const userGrades: string[] = user?.assignedGrades || (user?.grade ? user.grade.split(',').map((g: string) => g.trim()).filter(Boolean) : []);
 
   const loadWarnings = () => {
     setLoading(true);
     axiosInstance.get('/students').then(res => {
-      const data = Array.isArray(res.data) ? res.data.filter((s: any) => s.warningLevel > 0) : [];
+      let data = Array.isArray(res.data) ? res.data.filter((s: any) => s.warningLevel > 0) : [];
+      if ((user?.role === 'psychology_teacher' || user?.role === 'grade_director') && userGrades.length > 0) {
+        data = data.filter((s: any) => !s.grade || userGrades.some((ug: string) => s.grade.includes(ug) || ug.includes(s.grade)));
+      }
       data.sort((a: any, b: any) => a.warningLevel - b.warningLevel);
       setWarnings(data);
       setLoading(false);
-    });
+    }).catch(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -855,7 +424,7 @@ function WarningCenter() {
       if (values.trackingNote) {
         await axiosInstance.post('/trackings', {
            studentId: selectedStudent.id,
-           date: new Date().toISOString(),
+           date: dayjs().format('YYYY-MM-DD'),
            type: '预警状态更新',
            description: values.trackingNote,
            uploaderId: getAuthData().user?.id || 1
@@ -883,99 +452,134 @@ function WarningCenter() {
   };
 
   return (
-    <div className="p-4 md:p-8 bg-[#F8F9FA] min-h-screen font-sans">
-      <div className="max-w-7xl mx-auto">
-        <Typography.Title level={2} className="mb-8 font-bold text-gray-900 tracking-tight">
-          预警中心
-        </Typography.Title>
-        
-        {loading ? (
-             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-               {[1, 2, 3].map(i => (
-                 <div key={i} className="bg-white p-6 rounded-3xl shadow-[0_2px_10px_rgba(0,0,0,0.02)] border border-gray-100/50 animate-pulse">
-                   <div className="flex justify-between items-start mb-4">
-                     <div className="h-6 bg-gray-200 rounded w-1/3"></div>
-                     <div className="h-6 bg-gray-200 rounded-full w-16"></div>
-                   </div>
-                   <div className="h-4 bg-gray-200 rounded w-1/2 mb-6"></div>
-                   <div className="h-20 bg-gray-50 rounded-2xl w-full mb-4"></div>
-                   <div className="flex justify-end gap-2 mt-4">
-                      <div className="h-10 bg-gray-200 rounded-full w-24"></div>
-                      <div className="h-10 bg-gray-200 rounded-full w-24"></div>
-                   </div>
-                 </div>
-               ))}
-             </div>
-        ) : warnings.length === 0 ? (
-           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="bg-white p-16 text-center rounded-3xl shadow-sm border border-gray-100 flex flex-col items-center">
-              <div className="text-7xl mb-6 text-emerald-400">🎉</div>
-              <h3 className="text-2xl font-bold text-gray-800 mb-2">全员身心健康</h3>
-              <p className="text-gray-500 text-lg">当前校园内无预警状态学生，继续保持！</p>
-           </motion.div>
+    <div className="p-4 md:p-8 bg-[#0A0D14] text-slate-100 min-h-screen font-sans">
+      <div className="max-w-7xl mx-auto space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <Typography.Title level={2} className="!mb-1 font-bold text-white tracking-tight">
+              预警与干预中心
+            </Typography.Title>
+            <p className="text-xs text-slate-400 mb-0">全校心理风险案件全生命周期闭环流转与分级预警大盘</p>
+          </div>
+
+          <div className="bg-white/[0.03] p-1 rounded-2xl border border-white/10 shadow-sm">
+            <Segmented
+              value={activeView}
+              onChange={(val: any) => setActiveView(val)}
+              options={[
+                { label: '风险线索中心 (Signal 研判)', value: 'signals' },
+                { label: '心理风险案件库 (Case 闭环)', value: 'cases' },
+                { label: `全校预警档案大盘 (${warnings.length}人)`, value: 'students' }
+              ]}
+              className="font-medium text-xs"
+            />
+          </div>
+        </div>
+
+        {activeView === 'signals' ? (
+          <RiskSignalCenter
+            currentUser={user}
+            onOpenStudentProfile={(id) => navigate('/students/' + id)}
+            onNavigateToCase={(caseId) => {
+              setActiveView('cases');
+            }}
+          />
+        ) : activeView === 'cases' ? (
+          <RiskCasePanel
+            currentUser={user}
+            onOpenStudentProfile={(id) => navigate('/students/' + id)}
+          />
         ) : (
-          <motion.div variants={containerVariants} initial="hidden" animate="show" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {warnings.map((student: any) => (
-              <motion.div 
-                key={student.id} 
-                variants={itemVariants}
-                whileHover={{ y: -4, boxShadow: '0 20px 25px -5px rgba(59, 130, 246, 0.1), 0 10px 10px -5px rgba(59, 130, 246, 0.04)' }}
-                className="bg-white rounded-3xl shadow-[0_4px_12px_rgba(0,0,0,0.03)] border border-gray-100 overflow-hidden transition-all duration-300 flex flex-col relative"
-              >
-                {student.warningLevel === 1 && (
-                    <div className="absolute top-0 left-0 w-full h-1.5 bg-red-500 animate-pulse"></div>
-                )}
-                <div className="p-6 flex-1">
-                  <div className="flex justify-between items-start mb-4">
-                    <div>
-                      <h3 className="text-xl font-bold text-gray-900 mb-1">{student.name}</h3>
-                      <p className="text-gray-500 text-sm font-mono tracking-tight">{student.studentNumber} • {student.grade} {student.class}</p>
-                    </div>
-                    {student.warningLevel === 1 ? (
-                        <div className="bg-red-50 text-red-600 px-4 py-1.5 rounded-full text-xs font-bold shadow-[0_0_15px_rgba(239,68,68,0.2)] animate-pulse border border-red-100">
-                          一级危险
-                        </div>
-                    ) : (
-                        <WarningLevelTag level={student.warningLevel} />
-                    )}
-                  </div>
-                  <div className="space-y-4">
-                     <div className="bg-amber-50/50 rounded-2xl p-4 border border-amber-100/60 shadow-inner">
-                        <div className="flex items-center justify-between mb-2">
-                           <span className="text-xs text-amber-700 font-bold uppercase tracking-wider flex items-center gap-1.5">
-                             <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-                             风险概览
-                           </span>
-                           {student.suicideRisk && (
-                             <span className="text-xs px-2 py-0.5 rounded bg-white border border-amber-200 text-amber-800 font-medium">
-                               {student.suicideRisk}
-                             </span>
-                           )}
-                        </div>
-                        <div className="text-sm text-gray-800 font-medium whitespace-pre-wrap leading-relaxed">
-                          {getStudentRiskText(student)}
-                        </div>
+          <div>
+            {loading ? (
+                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                   {[1, 2, 3].map(i => (
+                     <div key={i} className="bg-white p-6 rounded-3xl shadow-[0_2px_10px_rgba(0,0,0,0.02)] border border-gray-100/50 animate-pulse">
+                       <div className="flex justify-between items-start mb-4">
+                         <div className="h-6 bg-gray-200 rounded w-1/3"></div>
+                         <div className="h-6 bg-gray-200 rounded-full w-16"></div>
+                       </div>
+                       <div className="h-4 bg-gray-200 rounded w-1/2 mb-6"></div>
+                       <div className="h-20 bg-gray-50 rounded-2xl w-full mb-4"></div>
+                       <div className="flex justify-end gap-2 mt-4">
+                          <div className="h-10 bg-gray-200 rounded-full w-24"></div>
+                          <div className="h-10 bg-gray-200 rounded-full w-24"></div>
+                       </div>
                      </div>
-                  </div>
-                </div>
-                <div className="px-6 py-4 border-t border-gray-50 bg-gray-50/30 flex justify-end gap-3">
-                   <motion.button 
-                      whileTap={{ scale: 0.95 }}
-                      onClick={() => openUpdateModal(student)}
-                      className="px-5 py-2 bg-white text-gray-700 text-sm font-medium rounded-full shadow-sm border border-gray-200 hover:bg-gray-50 hover:text-indigo-600 transition-colors"
-                   >
-                      管理状态
-                   </motion.button>
-                   <motion.button 
-                      whileTap={{ scale: 0.95 }}
-                      onClick={() => navigate('/students/' + student.id)}
-                      className="px-5 py-2 bg-indigo-600 text-white text-sm font-medium rounded-full shadow-sm hover:bg-indigo-700 shadow-indigo-200 transition-colors"
-                   >
-                      跟踪详情
-                   </motion.button>
-                </div>
+                   ))}
+                 </div>
+            ) : warnings.length === 0 ? (
+               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="bg-white/[0.03] p-16 text-center rounded-3xl shadow-sm border border-white/10 flex flex-col items-center">
+                  <div className="text-7xl mb-6 text-emerald-400">🎉</div>
+                  <h3 className="text-2xl font-bold text-white mb-2">全员身心健康</h3>
+                  <p className="text-gray-500 text-lg">当前校园内无预警状态学生，继续保持！</p>
+               </motion.div>
+            ) : (
+              <motion.div variants={containerVariants} initial="hidden" animate="show" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {warnings.map((student: any) => (
+                  <motion.div 
+                    key={student.id} 
+                    variants={itemVariants}
+                    whileHover={{ y: -4, boxShadow: '0 20px 25px -5px rgba(59, 130, 246, 0.1), 0 10px 10px -5px rgba(59, 130, 246, 0.04)' }}
+                    className="bg-white/[0.03] rounded-3xl shadow-sm border border-white/10 overflow-hidden transition-all duration-300 flex flex-col relative"
+                  >
+                    {student.warningLevel === 1 && (
+                        <div className="absolute top-0 left-0 w-full h-1.5 bg-red-500 animate-pulse"></div>
+                    )}
+                    <div className="p-6 flex-1">
+                      <div className="flex justify-between items-start mb-4">
+                        <div>
+                          <h3 className="text-xl font-bold text-white mb-1">{student.name}</h3>
+                          <p className="text-gray-500 text-sm font-mono tracking-tight">{student.studentNumber} • {student.grade} {student.class}</p>
+                        </div>
+                        {student.warningLevel === 1 ? (
+                            <div className="bg-red-50 text-red-600 px-4 py-1.5 rounded-full text-xs font-bold shadow-[0_0_15px_rgba(239,68,68,0.2)] animate-pulse border border-red-100">
+                              一级危险
+                            </div>
+                        ) : (
+                            <WarningLevelTag level={student.warningLevel} />
+                        )}
+                      </div>
+                      <div className="space-y-4">
+                         <div className="bg-amber-500/10 rounded-2xl p-4 border border-amber-500/20 shadow-inner">
+                            <div className="flex items-center justify-between mb-2">
+                               <span className="text-xs text-amber-300 font-bold uppercase tracking-wider flex items-center gap-1.5">
+                                 <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                                 风险概览
+                               </span>
+                               {student.suicideRisk && (
+                                 <span className="text-xs px-2 py-0.5 rounded bg-white border border-amber-200 text-amber-800 font-medium">
+                                   {student.suicideRisk}
+                                 </span>
+                               )}
+                            </div>
+                            <div className="text-sm text-slate-200 font-medium whitespace-pre-wrap leading-relaxed">
+                              {getStudentRiskText(student)}
+                            </div>
+                         </div>
+                      </div>
+                    </div>
+                    <div className="px-6 py-4 border-t border-white/10 bg-white/[0.02] flex justify-end gap-3">
+                       <motion.button 
+                          whileTap={{ scale: 0.95 }}
+                          onClick={() => openUpdateModal(student)}
+                          className="px-5 py-2 bg-white/5 text-slate-300 text-sm font-medium rounded-full shadow-sm border border-white/10 hover:bg-white/10 hover:text-white transition-colors"
+                       >
+                          管理状态
+                       </motion.button>
+                       <motion.button 
+                          whileTap={{ scale: 0.95 }}
+                          onClick={() => navigate('/students/' + student.id)}
+                          className="px-5 py-2 bg-indigo-600 text-white text-sm font-medium rounded-full shadow-sm hover:bg-indigo-700 shadow-indigo-200 transition-colors"
+                       >
+                          跟踪详情
+                       </motion.button>
+                    </div>
+                  </motion.div>
+                ))}
               </motion.div>
-            ))}
-          </motion.div>
+            )}
+          </div>
         )}
 
         <Modal title="更新学生预警状态与风险概览" open={updateModalVisible} onCancel={() => setUpdateModalVisible(false)} footer={null} forceRender width={600}>
@@ -1001,29 +605,72 @@ function WarningCenter() {
               </Form.Item>
             </Form>
         </Modal>
+
+          
       </div>
     </div>
   );
 }
 
-function TalkRecordForm({ visible, onClose, onSubmit, grade, className, defaultName, studentsList }: any) {
+function TalkRecordForm({ 
+  visible, 
+  isOpen, 
+  onClose, 
+  onSubmit, 
+  onSuccess, 
+  grade = '', 
+  className = '', 
+  defaultName = '', 
+  studentsList = [], 
+  gradesList = [] 
+}: any) {
+  const isModalVisible = Boolean(visible || isOpen);
   const [category, setCategory] = useState('日常常规');
   const [moodScore, setMoodScore] = useState(5);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [availableGrades, setAvailableGrades] = useState<any[]>(gradesList || []);
   
   const [form] = Form.useForm();
 
   useEffect(() => {
-     if (visible) {
+    if (gradesList && gradesList.length > 0) {
+      setAvailableGrades(gradesList);
+    } else {
+      axiosInstance.get('/grades').then(res => {
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setAvailableGrades(res.data);
+        }
+      }).catch(() => {});
+    }
+  }, [gradesList, isModalVisible]);
+
+  useEffect(() => {
+     if (isModalVisible) {
        form.resetFields();
-       if (defaultName) form.setFieldsValue({ name: defaultName });
+       let initialGradeId: number | undefined = undefined;
+       if (grade && availableGrades.length > 0) {
+         const found = availableGrades.find((g: any) => g.name === grade || g.id === Number(grade));
+         if (found) initialGradeId = found.id;
+       }
+       form.setFieldsValue({ 
+         name: defaultName || '',
+         class: className || '',
+         grade: grade || '',
+         gradeId: initialGradeId,
+         date: new Date().toISOString().split('T')[0],
+         type: '面对面谈话',
+         topic: '',
+         content: '',
+         intervention: '',
+         suggestion: ''
+       });
        setCategory('日常常规');
        setMoodScore(5);
        setIsSubmitting(false);
        setIsSuccess(false);
      }
-  }, [visible, defaultName, form]);
+  }, [isModalVisible, defaultName, grade, className, availableGrades, form]);
 
   const categories = ['日常常规', '学习成绩', '违章违纪', '心理关爱'];
   
@@ -1042,32 +689,61 @@ function TalkRecordForm({ visible, onClose, onSubmit, grade, className, defaultN
      return 'bg-[#34D399] hover:bg-[#10B981]';
   };
 
+  const studentOptions = (studentsList || []).map((s: any) => ({
+     value: s?.name || '',
+     label: `${s?.name || ''} (${s?.grade || ''} ${s?.class || ''})`,
+     student: s
+  }));
+
   const wrapSubmit = async (values: any) => {
      setIsSubmitting(true);
      
+     let resolvedGradeName = values.grade || '';
+     let resolvedGradeId = values.gradeId ? Number(values.gradeId) : undefined;
+     if (resolvedGradeId && (!resolvedGradeName || resolvedGradeName === '') && availableGrades.length > 0) {
+       const found = availableGrades.find((g: any) => g.id === resolvedGradeId);
+       if (found) resolvedGradeName = found.name;
+     }
+     if (resolvedGradeName && !resolvedGradeId && availableGrades.length > 0) {
+       const found = availableGrades.find((g: any) => g.name === resolvedGradeName);
+       if (found) resolvedGradeId = found.id;
+     }
+
      const payload = {
         ...values,
+        gradeId: resolvedGradeId,
+        grade: resolvedGradeName,
         recordType: 'talk',
         category,
         moodScore,
         moodEmoji: getEmoji(moodScore),
-        type: '面谈', 
-        date: new Date().toISOString()
+        type: values.type || '面对面谈话', 
+        date: values.date ? (typeof values.date === 'string' ? values.date.split('T')[0] : dayjs(values.date).format('YYYY-MM-DD')) : dayjs().format('YYYY-MM-DD')
      };
      
      try {
-       await onSubmit(payload);
+       if (onSubmit) {
+         await onSubmit(payload);
+       } else {
+         await axiosInstance.post('/consultations', payload);
+         message.success('谈心记录添加成功');
+       }
        setIsSubmitting(false);
        setIsSuccess(true);
+       if (onSuccess) {
+         onSuccess();
+       }
        setTimeout(() => {
-          onClose();
-       }, 1500);
-     } catch(e) {
+          if (onClose) onClose();
+       }, 1200);
+     } catch(e: any) {
        setIsSubmitting(false);
+       console.error('保存谈心记录失败:', e);
+       message.error(e?.response?.data?.error || e?.message || '保存失败');
      }
   };
 
-  if (!visible) return null;
+  if (!isModalVisible) return null;
 
   return (
      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/40 backdrop-blur-sm">
@@ -1114,12 +790,98 @@ function TalkRecordForm({ visible, onClose, onSubmit, grade, className, defaultN
                     >
                        <Form form={form} layout="vertical" onFinish={wrapSubmit} className="space-y-5">
                           <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} transition={{delay: 0.1}}>
-                             <div className="grid grid-cols-2 gap-4">
-                                <Form.Item name="name" label={<span className="font-semibold text-gray-700">学生姓名</span>} rules={[{required:true, message:'请输入姓名'}]}>
-                                   <Input placeholder="请输入学生姓名" className="rounded-xl h-12 border-gray-200 bg-gray-50 hover:bg-white focus:bg-white transition-colors text-base" />
+                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                <Form.Item name="grade" label={<span className="font-semibold text-gray-700">所属年级</span>} rules={[{required:true, message:'请输入或选择年级'}]}>
+                                    <AutoComplete
+                                       placeholder="输入或选择年级"
+                                       options={availableGrades.map((g: any) => ({
+                                          value: g.name,
+                                          label: g.name,
+                                          id: g.id
+                                       }))}
+                                       onSelect={(val: string, option: any) => {
+                                          form.setFieldsValue({ grade: val, gradeId: option?.id });
+                                       }}
+                                       onChange={(val: string) => {
+                                          const matched = availableGrades.find((g: any) => g.name === val);
+                                          form.setFieldsValue({ grade: val, gradeId: matched ? matched.id : undefined });
+                                       }}
+                                       filterOption={(inputValue, option) =>
+                                          (option?.label as string || "").toUpperCase().indexOf(inputValue.toUpperCase()) !== -1
+                                       }
+                                    >
+                                       <Input 
+                                          className="rounded-xl h-12 border-gray-200 bg-gray-50 hover:bg-white focus:bg-white transition-colors text-base" 
+                                          placeholder="如: 26级、高一" 
+                                       />
+                                    </AutoComplete>
+                                 </Form.Item>
+                                 <Form.Item name="gradeId" hidden><Input /></Form.Item>
+
+                                <Form.Item name="class" label={<span className="font-semibold text-gray-700">班级</span>} rules={[{required:true, message:'请输入班级'}]}>
+                                   <Input 
+                                      placeholder="如: 2301班" 
+                                      className="rounded-xl h-12 border-gray-200 bg-gray-50 hover:bg-white focus:bg-white transition-colors text-base" 
+                                      onChange={(e) => {
+                                         const val = e.target.value;
+                                         if (val && availableGrades.length > 0 && !form.getFieldValue('gradeId')) {
+                                            const matched = availableGrades.find((g: any) => val.includes(g.name) || val.startsWith(g.name.replace('级', '')));
+                                            if (matched) {
+                                               form.setFieldsValue({ gradeId: matched.id, grade: matched.name });
+                                            }
+                                         }
+                                      }}
+                                   />
                                 </Form.Item>
-                                <Form.Item name="class" label={<span className="font-semibold text-gray-700">班级</span>} rules={[{required:true, message:'请输入班级'}]} initialValue={className}>
-                                   <Input placeholder="如: 2301班" className="rounded-xl h-12 border-gray-200 bg-gray-50 hover:bg-white focus:bg-white transition-colors text-base" />
+
+                                <Form.Item name="name" label={<span className="font-semibold text-gray-700">学生姓名</span>} rules={[{required:true, message:'请输入姓名'}]}>
+                                   <AutoComplete
+                                      placeholder="输入姓名或快速选择"
+                                      options={studentOptions}
+                                      onSelect={(val: string, option: any) => {
+                                         if (option?.student) {
+                                            const st = option.student;
+                                            form.setFieldsValue({
+                                               name: st.name,
+                                               class: st.class,
+                                               grade: st.grade
+                                            });
+                                            const matched = availableGrades.find((g: any) => g.name === st.grade || g.id === st.gradeId);
+                                            if (matched) {
+                                               form.setFieldsValue({ gradeId: matched.id, grade: matched.name });
+                                            }
+                                         }
+                                      }}
+                                      filterOption={(inputValue, option) =>
+                                         (option?.label as string || '').toUpperCase().indexOf(inputValue.toUpperCase()) !== -1
+                                      }
+                                   >
+                                      <Input className="rounded-xl h-12 border-gray-200 bg-gray-50 hover:bg-white focus:bg-white transition-colors text-base" />
+                                   </AutoComplete>
+                                </Form.Item>
+                             </div>
+                          </motion.div>
+
+                          <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} transition={{delay: 0.12}}>
+                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <Form.Item 
+                                   name="date" 
+                                   label={<span className="font-semibold text-gray-700">谈话日期</span>} 
+                                   rules={[{required: true, message: '请选择日期'}]}
+                                >
+                                   <Input type="date" className="rounded-xl h-12 border-gray-200 bg-gray-50 hover:bg-white focus:bg-white transition-colors text-base" />
+                                </Form.Item>
+                                <Form.Item 
+                                   name="type" 
+                                   label={<span className="font-semibold text-gray-700">谈心形式</span>} 
+                                >
+                                   <Select className="h-12 rounded-xl">
+                                      <Option value="面对面谈话">面对面谈话</Option>
+                                      <Option value="电话沟通">电话沟通</Option>
+                                      <Option value="微信/线上沟通">微信/线上沟通</Option>
+                                      <Option value="家访面谈">家访面谈</Option>
+                                      <Option value="其他形式">其他形式</Option>
+                                   </Select>
                                 </Form.Item>
                              </div>
                           </motion.div>
@@ -1167,7 +929,7 @@ function TalkRecordForm({ visible, onClose, onSubmit, grade, className, defaultN
                           </motion.div>
 
                           {/* Hidden inputs to capture form context properly */}
-                          <Form.Item name="grade" hidden initialValue={grade}><Input /></Form.Item>
+                          <Form.Item name="grade" hidden><Input /></Form.Item>
                        </Form>
                     </motion.div>
                  </AnimatePresence>
@@ -1200,295 +962,938 @@ function TalkRecordForm({ visible, onClose, onSubmit, grade, className, defaultN
   );
 }
 
+const TalkRecordModal = TalkRecordForm;
+
 function Consultations() {
   const { user } = getAuthData();
   const [structure, setStructure] = useState<any[]>([]);
+  const [gradesList, setGradesList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [classData, setClassData] = useState<Record<string, any[]>>({});
-  const [loadingClasses, setLoadingClasses] = useState<Record<string, boolean>>({});
+  const [allConsultations, setAllConsultations] = useState<any[]>([]);
+  const [activeGrade, setActiveGrade] = useState<string>('');
+  const [selectedClassForDrawer, setSelectedClassForDrawer] = useState<{ grade: string; className: string } | null>(null);
+  const [classDrawerSearch, setClassDrawerSearch] = useState('');
   
   const [createModalVisible, setCreateModalVisible] = useState(false);
+  const [isTalkModalOpen, setIsTalkModalOpen] = useState(false);
   const [talkRecordVisible, setTalkRecordVisible] = useState(false);
-  const [selectedContext, setSelectedContext] = useState({ grade: '', className: '', studentName: '' });
+  const [selectedRecordForDetail, setSelectedRecordForDetail] = useState<any>(null);
+  const [detailModalVisible, setDetailModalVisible] = useState(false);
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [editConsultationForm] = Form.useForm();
+  const [isEditSubmitting, setIsEditSubmitting] = useState(false);
+  const [selectedContext, setSelectedContext] = useState({ grade: '', gradeId: undefined as number | undefined, className: '', studentName: '' });
   
   const [studentsList, setStudentsList] = useState<any[]>([]);
-  const [stats, setStats] = useState({ total: 0, month: 0, pending: 0 });
+  const [counselingForm] = Form.useForm();
 
-  useEffect(() => {
-    axiosInstance.get('/structure').then(res => {
-      setStructure(Array.isArray(res.data) ? res.data : []);
-      setLoading(false);
+  const openEditConsultation = (record: any) => {
+    if (!record) return;
+    editConsultationForm.resetFields();
+    let dateStr = '';
+    if (record.date) {
+      dateStr = typeof record.date === 'string' ? record.date.split('T')[0] : dayjs(record.date).format('YYYY-MM-DD');
+    } else {
+      dateStr = dayjs().format('YYYY-MM-DD');
+    }
+    editConsultationForm.setFieldsValue({
+      date: dateStr,
+      type: record.type || (record.recordType === 'talk' ? '面对面谈话' : '面谈'),
+      duration: record.duration !== undefined && record.duration !== null ? record.duration : 45,
+      count: record.count !== undefined && record.count !== null ? record.count : 1,
+      topic: record.topic || '',
+      content: record.content || '',
+      behavior: record.behavior || '',
+      assessment: record.assessment || '',
+      intervention: record.intervention || '',
+      suggestion: record.suggestion || '',
+      teacherSuggestion: record.teacherSuggestion || '',
+      parentSuggestion: record.parentSuggestion || '',
+      crisisRisk: record.crisisRisk || '无',
+      category: record.category || '日常常规',
+      moodScore: record.moodScore !== undefined && record.moodScore !== null ? record.moodScore : 5,
+      moodEmoji: record.moodEmoji || '🙂',
+      recordType: record.recordType || 'counseling',
+      isSharedWithHeadTeacher: Boolean(record.isSharedWithHeadTeacher),
+      isSharedWithGradeManager: Boolean(record.isSharedWithGradeManager),
     });
-    axiosInstance.get('/students').then(res => {
-        setStudentsList(Array.isArray(res.data) ? res.data : []);
-    });
-    axiosInstance.get('/stats').then(res => {
-        setStats({
-           total: res.data?.totalConsultations || 0,
-           month: res.data?.monthConsultations || 0,
-           pending: 0
-        });
-    }).catch(() => {
-        setStats({ total: 0, month: 0, pending: 0 });
-    });
-  }, []);
-
-  const fetchConsultations = (grade: string, className: string) => {
-      const key = `${grade}-${className}`;
-      setLoadingClasses(prev => ({ ...prev, [key]: true }));
-      axiosInstance.get('/consultations', { params: { grade, className } }).then(res => {
-        setClassData(prev => ({ ...prev, [key]: Array.isArray(res.data) ? res.data : [] }));
-        setLoadingClasses(prev => ({ ...prev, [key]: false }));
-      });
+    setEditModalVisible(true);
   };
 
-  const handleClassExpand = (grade: string, className: string, isExpanded: boolean) => {
-    if (isExpanded) {
-       fetchConsultations(grade, className);
+  const handleEditSubmit = async (values: any) => {
+    if (!selectedRecordForDetail?.id) return;
+    setIsEditSubmitting(true);
+    try {
+      const payload = {
+        date: values.date,
+        type: values.type,
+        duration: values.duration !== undefined && values.duration !== '' ? Number(values.duration) : null,
+        count: values.count !== undefined && values.count !== '' ? Number(values.count) : null,
+        topic: values.topic,
+        content: values.content,
+        behavior: values.behavior || null,
+        assessment: values.assessment || null,
+        intervention: values.intervention || null,
+        suggestion: values.suggestion || null,
+        teacherSuggestion: values.teacherSuggestion || null,
+        parentSuggestion: values.parentSuggestion || null,
+        crisisRisk: values.crisisRisk || null,
+        recordType: values.recordType || selectedRecordForDetail.recordType || 'counseling',
+        category: values.category || selectedRecordForDetail.category || null,
+        moodScore: values.moodScore !== undefined && values.moodScore !== '' ? Number(values.moodScore) : null,
+        moodEmoji: values.moodEmoji || selectedRecordForDetail.moodEmoji || null,
+        isSharedWithHeadTeacher: Boolean(values.isSharedWithHeadTeacher),
+        isSharedWithGradeManager: Boolean(values.isSharedWithGradeManager),
+      };
+
+      const res = await axiosInstance.put(`/consultations/${selectedRecordForDetail.id}`, payload);
+      message.success('咨询记录修改成功');
+      setSelectedRecordForDetail(res.data);
+      setEditModalVisible(false);
+      loadData();
+    } catch (err: any) {
+      console.error('Failed to update consultation:', err);
+      message.error(err?.response?.data?.error || '修改失败，请重试');
+    } finally {
+      setIsEditSubmitting(false);
     }
   };
 
+  const userGrades: string[] = user?.assignedGrades || (user?.grade ? user.grade.split(',').map((g: string) => g.trim()).filter(Boolean) : []);
   const isPsych = user?.role === 'psychology_teacher';
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = isFullBusinessRoleUI(user?.role);
   const showPsychMode = isPsych || isAdmin;
   const showTalkMode = !isPsych || isAdmin;
 
-  const pageTitle = isAdmin ? '咨询与谈心档案管理' : isPsych ? '咨询档案 (专职视角)' : '谈心谈话管理';
-  const pageDesc = isAdmin ? '全局查看各班谈话及心理咨询记录' : isPsych ? '全覆盖深层心理支持与关怀' : '多功能谈心系统: 记录每一次对话';
+  const loadData = () => {
+    setLoading(true);
+    Promise.all([
+      axiosInstance.get('/structure'),
+      axiosInstance.get('/grades').catch(() => ({ data: [] })),
+      axiosInstance.get('/students').catch(() => ({ data: [] })),
+      axiosInstance.get('/consultations').catch(() => ({ data: [] }))
+    ]).then(([structRes, gradesRes, studentsRes, consultRes]) => {
+      const structData = Array.isArray(structRes.data) ? structRes.data : [];
+      setStructure(structData);
+      setGradesList(Array.isArray(gradesRes.data) ? gradesRes.data : []);
+      setStudentsList(Array.isArray(studentsRes.data) ? studentsRes.data : []);
+      setAllConsultations(Array.isArray(consultRes.data) ? consultRes.data : []);
+      
+      let availableGrades = structData;
+      if (isPsych && userGrades.length > 0) {
+        availableGrades = structData.filter((g: any) => userGrades.some((ug: string) => g.grade?.includes(ug) || ug.includes(g.grade)));
+      }
+      
+      if (availableGrades.length > 0) {
+        setActiveGrade(prev => {
+          if (prev && availableGrades.some((g: any) => g.grade === prev)) return prev;
+          return availableGrades[0].grade;
+        });
+      } else if (userGrades.length > 0) {
+        setActiveGrade(userGrades[0]);
+      }
+      setLoading(false);
+    }).catch(err => {
+      console.error('Failed to load consultation archive data:', err);
+      setLoading(false);
+    });
+  };
 
-  // Stats purely for frontend 
-  const totalCount = Object.values(classData).flat().length;
-  // Calculate today, week, month from classData (Just an approx filtering for the UI requirement)
-  const todayCount = Object.values(classData).flat().filter((r:any) => new Date(r.date).toDateString() === new Date().toDateString()).length;
-  const monthCount = Object.values(classData).flat().filter((r:any) => new Date(r.date).getMonth() === new Date().getMonth() && new Date(r.date).getFullYear() === new Date().getFullYear()).length;
+  useEffect(() => {
+    loadData();
+  }, []);
 
+  const baseStructure = (isPsych && userGrades.length > 0)
+    ? structure.filter((g: any) => userGrades.some((ug: string) => g.grade?.includes(ug) || ug.includes(g.grade)))
+    : structure;
+
+  const availableGradeOptions = baseStructure.map((g: any) => g.grade);
+  if (availableGradeOptions.length === 0 && userGrades.length > 0) {
+    userGrades.forEach(ug => {
+      if (!availableGradeOptions.includes(ug)) availableGradeOptions.push(ug);
+    });
+  }
+
+  // Active grade classes
+  const currentGradeStruct = baseStructure.find((g: any) => g.grade === activeGrade) || 
+    (baseStructure.length > 0 ? baseStructure[0] : null);
+  const classesInCurrentGrade: any[] = currentGradeStruct?.classes || [];
+
+  // Filter consultations & students for active grade
+  const currentGradeConsultations = allConsultations.filter((c: any) => {
+    const cg = c.grade?.name || c.grade || c.student?.grade;
+    if (!activeGrade) return true;
+    return cg === activeGrade || (cg && activeGrade && (cg.includes(activeGrade) || activeGrade.includes(cg)));
+  });
+
+  const currentGradeStudents = studentsList.filter((s: any) => {
+    if (!activeGrade) return true;
+    return s.grade === activeGrade || (s.grade && activeGrade && (s.grade.includes(activeGrade) || activeGrade.includes(s.grade)));
+  });
+
+  // Calculate Metrics
+  const totalConsultationsCount = currentGradeConsultations.length;
+  
+  const now = new Date();
+  const currentMonthRecords = currentGradeConsultations.filter((c: any) => {
+    const d = new Date(c.date || c.createdAt);
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  });
+  
+  const uniqueStudentsTalked = new Set(
+    currentGradeConsultations.map((c: any) => c.studentId || c.student?.id || c.name).filter(Boolean)
+  ).size;
+  
+  const coverageRate = currentGradeStudents.length > 0
+    ? Math.min(100, Math.round((uniqueStudentsTalked / currentGradeStudents.length) * 100))
+    : 0;
+
+  const warningStudentsCount = currentGradeStudents.filter((s: any) => (s.warningLevel || 0) > 0).length;
+
+  // Recent records across current grade (or all user's consultations)
+  const recentRecords = [...currentGradeConsultations]
+    .sort((a, b) => new Date(b.date || b.createdAt).getTime() - new Date(a.date || a.createdAt).getTime())
+    .slice(0, 6);
 
   const columns = [
+    { title: '年级/班级', key: 'gradeClass', width: 120, render: (r: any) => {
+        const gradeName = r.grade?.name || r.gradeName || r.student?.grade || r.grade || '-';
+        const clsName = r.student?.class || r.class || '-';
+        return (
+          <div className="flex items-center gap-1.5">
+            <Tag color="cyan" className="font-semibold text-xs m-0">{gradeName}</Tag>
+            <span className="text-xs text-gray-500 font-medium">{clsName}</span>
+          </div>
+        );
+    }},
     { title: '学生姓名', dataIndex: ['student', 'name'], key: 'studentName', render(v:any, r:any) {
-        return <div className="font-semibold text-gray-800">{v} <span className="text-xs text-gray-400 font-normal ml-1">({r.student?.class})</span></div>;
+        const name = v || r.name;
+        const warning = r.student?.warningLevel || 0;
+        return (
+          <div className="font-semibold text-gray-800 flex items-center gap-1.5">
+            {name}
+            {warning > 0 && (
+              <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-red-100 text-red-600">
+                L{warning}
+              </span>
+            )}
+          </div>
+        );
     } },
     { title: '记录类型', key: 'type', render: (r: any) => {
-        if(r.recordType === 'talk') {
-            if(r.category === '违章违纪' || r.category === '心理关爱') {
+        if (r.recordType === 'talk') {
+            if (r.category === '违章违纪' || r.category === '心理关爱') {
                 return (
-                   <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold leading-none bg-gradient-to-r from-red-50 to-pink-50 text-red-600 border border-red-100 ml-1 shadow-[0_2px_4px_rgba(254,226,226,0.5)]">
-                       <span className="mr-1">{r.moodEmoji}</span> {r.category}
+                   <span 
+                      onClick={(e) => { e.stopPropagation(); setSelectedRecordForDetail(r); setDetailModalVisible(true); }}
+                      className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold leading-none bg-red-50 text-red-600 border border-red-100 shadow-sm cursor-pointer hover:scale-105 transition-all select-none"
+                   >
+                       <span className="mr-1">{r.moodEmoji || '💬'}</span> {r.category}
                    </span>
                 );
             }
             const colors:any = {'学习成绩':'orange', '日常常规':'green'};
             const col = colors[r.category] || 'green';
-            return <Tag color={col} icon={<span>{r.moodEmoji}</span>} className="px-2 py-1 rounded-md ml-1 font-medium border-transparent">{r.category}</Tag>
+            return (
+               <Tag 
+                  color={col} 
+                  icon={<span>{r.moodEmoji || '💬'}</span>} 
+                  onClick={(e) => { e.stopPropagation(); setSelectedRecordForDetail(r); setDetailModalVisible(true); }}
+                  className="px-2 py-0.5 rounded-md font-medium border-transparent cursor-pointer hover:opacity-85 transition-all select-none"
+               >
+                  {r.category || '谈心谈话'}
+               </Tag>
+            );
         }
-        return <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold leading-none bg-gradient-to-r from-indigo-50 to-blue-50 text-indigo-600 border border-indigo-100 ml-1">心理咨询 - {r.type}</span>;
-    }},
-    { title: '核心议题', dataIndex: 'topic', key: 'topic', render: (v:string) => <span className="text-gray-600 truncate max-w-[200px] inline-block" title={v}>{v}</span> },
-    { title: '记录人/分享', key: 'visibility', render: (r:any) => {
         return (
-           <div className="flex flex-col gap-1 text-[11px] text-gray-500">
-             {r.isSharedWithHeadTeacher && <span><CheckCircleFilled className="text-green-500"/> 已抄送班主任</span>}
-             {r.isSharedWithGradeManager && <span><CheckCircleFilled className="text-green-500"/> 已抄送年级组</span>}
-           </div>
+           <span 
+              onClick={(e) => { e.stopPropagation(); setSelectedRecordForDetail(r); setDetailModalVisible(true); }}
+              className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold leading-none bg-indigo-50 text-indigo-600 border border-indigo-100 cursor-pointer hover:scale-105 transition-all select-none"
+           >
+              心理咨询 · {r.type || '面谈'}
+           </span>
         );
     }},
-    { title: '时间', dataIndex: 'date', key: 'date', render: (d: string) => <span className="font-mono text-gray-500 text-xs">{new Date(d).toLocaleDateString()}</span> },
-    { title: '操作', key: 'action', render: (r:any) => <Button size="small" type="text" className="text-indigo-600 font-semibold bg-indigo-50 hover:bg-indigo-100" onClick={()=>{message.info('详情正在开发中');}}>查阅档案</Button> }
+    { title: '核心议题', dataIndex: 'topic', key: 'topic', render: (v:string) => (
+      <span className="text-gray-600 truncate max-w-[180px] inline-block font-medium text-xs" title={v}>
+        {v || '-'}
+      </span>
+    )},
+    { title: '时间', dataIndex: 'date', key: 'date', render: (d: string) => (
+      <span className="font-mono text-gray-500 text-xs">
+        {d ? new Date(d).toLocaleDateString() : '-'}
+      </span>
+    )},
+    { title: '操作', key: 'action', render: (r:any) => (
+         <Button 
+            size="small" 
+            type="text" 
+            className="text-indigo-600 font-semibold bg-indigo-50 hover:bg-indigo-100 rounded-lg cursor-pointer" 
+            onClick={(e)=>{
+               e.stopPropagation();
+               setSelectedRecordForDetail(r);
+               setDetailModalVisible(true);
+            }}
+         >
+            查阅
+         </Button>
+    )}
   ];
 
   const handleCreate = async (values: any) => {
     try {
-      await axiosInstance.post('/consultations', values);
+      let resolvedGradeName = values.grade || '';
+      let resolvedGradeId = values.gradeId ? Number(values.gradeId) : undefined;
+      if (resolvedGradeId && (!resolvedGradeName || resolvedGradeName === '') && gradesList.length > 0) {
+        const found = gradesList.find((g: any) => g.id === resolvedGradeId);
+        if (found) resolvedGradeName = found.name;
+      }
+      if (resolvedGradeName && !resolvedGradeId && gradesList.length > 0) {
+        const found = gradesList.find((g: any) => g.name === resolvedGradeName);
+        if (found) resolvedGradeId = found.id;
+      }
+
+      await axiosInstance.post('/consultations', {
+        ...values,
+        gradeId: resolvedGradeId,
+        grade: resolvedGradeName
+      });
       message.success('记录添加成功');
       setCreateModalVisible(false);
+      setIsTalkModalOpen(false);
       setTalkRecordVisible(false);
       
-      const key = `${values.grade || '未知年级'}-${values.class}`;
-      // Just re-fetch completely or selectively
-      fetchConsultations(values.grade || '未知年级', values.class);
-      
+      loadData();
     } catch(err: any) {
       console.error(err);
       message.error(err?.response?.data?.error || '保存失败');
-      throw err; // For TalkRecordForm to catch
+      throw err;
     }
   };
 
-  const openTalkRecord = (grade:string, className:string) => {
-      setSelectedContext({ grade, className, studentName: '' });
+  const openTalkRecord = (grade:string = '', className:string = '', studentName: string = '') => {
+      const gName = grade || activeGrade || '';
+      let gradeId: number | undefined = undefined;
+      if (gName && gradesList.length > 0) {
+        const found = gradesList.find((g: any) => g.name === gName);
+        if (found) gradeId = found.id;
+      }
+      setSelectedContext({ grade: gName, gradeId, className: className || '', studentName: studentName || '' });
+      setIsTalkModalOpen(true);
       setTalkRecordVisible(true);
   };
 
-  const openCounselingRecord = (grade:string, className:string) => {
-      setSelectedContext({ grade, className, studentName: '' });
+  const openCounselingRecord = (grade:string = '', className:string = '') => {
+      const gName = grade || activeGrade || '';
+      let gradeId: number | undefined = undefined;
+      if (gName && gradesList.length > 0) {
+        const found = gradesList.find((g: any) => g.name === gName);
+        if (found) gradeId = found.id;
+      }
+      setSelectedContext({ grade: gName, gradeId, className: className || '', studentName: '' });
+      counselingForm.resetFields();
+      counselingForm.setFieldsValue({
+         grade: gName,
+         gradeId,
+         class: className,
+         date: new Date().toISOString().split('T')[0],
+         type: '面谈',
+         duration: 45,
+         count: 1,
+         isSharedWithHeadTeacher: false,
+         isSharedWithGradeManager: false
+      });
       setCreateModalVisible(true);
-  }
+  };
+
+  // Selected Class Records for Drawer
+  const selectedClassRecords = selectedClassForDrawer ? allConsultations.filter((c: any) => {
+    const cg = c.grade?.name || c.grade || c.student?.grade;
+    const cc = c.student?.class || c.class;
+    const matchGrade = !selectedClassForDrawer.grade || cg === selectedClassForDrawer.grade || (cg && selectedClassForDrawer.grade && (cg.includes(selectedClassForDrawer.grade) || selectedClassForDrawer.grade.includes(cg)));
+    const matchClass = cc === selectedClassForDrawer.className;
+    return matchGrade && matchClass;
+  }).filter((c: any) => {
+    if (!classDrawerSearch.trim()) return true;
+    const s = classDrawerSearch.trim().toLowerCase();
+    const stName = (c.student?.name || c.name || '').toLowerCase();
+    const topic = (c.topic || '').toLowerCase();
+    return stName.includes(s) || topic.includes(s);
+  }) : [];
+
+  const selectedClassStudents = selectedClassForDrawer ? studentsList.filter((s: any) => {
+    const matchGrade = !selectedClassForDrawer.grade || s.grade === selectedClassForDrawer.grade || (s.grade && selectedClassForDrawer.grade && (s.grade.includes(selectedClassForDrawer.grade) || selectedClassForDrawer.grade.includes(s.grade)));
+    return matchGrade && s.class === selectedClassForDrawer.className;
+  }) : [];
+
+  const selectedClassWarningCount = selectedClassStudents.filter((s: any) => (s.warningLevel || 0) > 0).length;
+
+  const pageTitle = isAdmin ? '咨询与谈心档案管理' : isPsych ? '心理咨询与谈心工作台' : '谈心谈话管理工作台';
+  const pageDesc = isPsych 
+    ? (userGrades.length > 0 ? `专职心理老师视角 · 负责年级 [${userGrades.join('、')}] · 全覆盖学生心理健康支持` : '专职心理老师视角 · 全校咨询与谈心支持')
+    : (isAdmin ? '全校咨询与谈心档案总览 · 协同关爱支持网络' : '班级学生谈心与关爱记录管理');
 
   return (
-    <div className="p-6 md:p-10 bg-[#F0F4F8] min-h-screen" style={{ fontFamily: 'PingFang SC, HarmonyOS Sans, ui-sans-serif, system-ui, sans-serif' }}>
-      <div className="max-w-7xl mx-auto">
-         {/* Header */}
-         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
+    <div className="p-4 sm:p-6 md:p-8 bg-[#0A0D14] text-slate-100 min-h-screen" style={{ fontFamily: 'PingFang SC, HarmonyOS Sans, ui-sans-serif, system-ui, sans-serif' }}>
+      <div className="max-w-7xl mx-auto space-y-6">
+         
+         {/* Top Header Section */}
+         <div className="bg-white/[0.03] rounded-2xl p-6 border border-white/10 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
              <div className="flex items-center gap-4">
-                <div className="w-14 h-14 bg-white shadow-[0_4px_20px_rgba(0,0,0,0.05)] rounded-[16px] flex items-center justify-center text-indigo-500 shrink-0">
-                    <MessageCircle size={28} strokeWidth={1.5} />
+                <div className="w-13 h-13 bg-cyan-500/10 text-cyan-400 rounded-2xl flex items-center justify-center shrink-0 border border-cyan-500/20 shadow-sm">
+                    <BrainCircuit size={28} strokeWidth={1.75} />
                 </div>
                 <div>
-                   <h1 className="text-3xl font-bold text-gray-900 tracking-wide">{pageTitle}</h1>
-                   <p className="text-gray-400 mt-1 text-sm tracking-widest uppercase">{pageDesc}</p>
+                   <div className="flex items-center gap-2.5 flex-wrap">
+                      <h1 className="text-2xl font-bold text-white tracking-tight">{pageTitle}</h1>
+                      {isPsych && (
+                        <span className="bg-indigo-100/80 text-indigo-700 text-xs font-bold px-2.5 py-0.5 rounded-full border border-indigo-200/60">
+                          心理专职工作台
+                        </span>
+                      )}
+                   </div>
+                   <p className="text-slate-400 mt-1 text-xs sm:text-sm font-medium">{pageDesc}</p>
                 </div>
              </div>
              
-             <div className="flex gap-3">
+             <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-start md:justify-end">
                  {showTalkMode && (
                      <Button 
-                        onClick={() => openTalkRecord('', '')} 
+                        onClick={() => openTalkRecord(activeGrade, '')} 
                         size="large" 
-                        className="bg-[#10B981] hover:bg-[#059669] text-white border-none rounded-full px-6 font-bold shadow-md hover:shadow-lg transition-all h-11 flex items-center group relative overflow-hidden" 
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white border-none rounded-xl px-5 font-bold shadow-sm hover:shadow transition-all h-10 flex items-center gap-2 cursor-pointer text-sm" 
                      >
-                        <span className="relative z-10 flex items-center gap-2"><PlusOutlined /> 录入谈心谈话</span>
-                        <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 rounded-full"></div>
+                        <PlusOutlined /> 录入谈心谈话
                      </Button>
                  )}
                  {showPsychMode && (
                      <Button 
-                        onClick={() => openCounselingRecord('','')} 
+                        onClick={() => openCounselingRecord(activeGrade, '')} 
                         type="primary" 
                         size="large" 
-                        className="bg-indigo-600 hover:bg-indigo-700 border-none rounded-full px-6 font-bold shadow-md hover:shadow-lg transition-all h-11 flex items-center group relative overflow-hidden" 
+                        className="bg-indigo-600 hover:bg-indigo-700 border-none rounded-xl px-5 font-bold shadow-sm hover:shadow transition-all h-10 flex items-center gap-2 cursor-pointer text-sm" 
                      >
-                        <span className="relative z-10 flex items-center gap-2"><MessageOutlined /> 新增专业咨询记录</span>
-                        <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 rounded-full"></div>
+                        <MessageOutlined /> 新增心理咨询
                      </Button>
                  )}
              </div>
          </div>
 
-         {/* Stats Cards for Psych Teacher and Admin - Global Summary */}
-         <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-8">
-            <motion.div initial={{opacity:0, y:10}} animate={{opacity:1,y:0}} className="bg-white rounded-[16px] p-6 shadow-[0_4px_20px_rgba(0,0,0,0.05)] flex items-center justify-between overflow-hidden relative">
-                <div className="absolute right-[-20px] top-[-20px] w-24 h-24 bg-gradient-to-br from-indigo-50/50 to-transparent rounded-full"></div>
-                <div><div className="text-xs font-bold text-gray-400 mb-2 tracking-widest uppercase">总咨询量</div><div className="text-4xl font-light text-indigo-900">{stats.total}</div></div>
-                <div className="w-12 h-12 bg-indigo-50/50 rounded-2xl flex items-center justify-center text-indigo-400 relative z-10"><FolderOpen strokeWidth={1.5} size={24}/></div>
-            </motion.div>
-            <motion.div initial={{opacity:0, y:10}} animate={{opacity:1,y:0}} transition={{delay:0.1}} className="bg-white rounded-[16px] p-6 shadow-[0_4px_20px_rgba(0,0,0,0.05)] flex items-center justify-between overflow-hidden relative">
-                <div className="absolute right-[-20px] top-[-20px] w-24 h-24 bg-gradient-to-br from-emerald-50/50 to-transparent rounded-full"></div>
-                <div><div className="text-xs font-bold text-gray-400 mb-2 tracking-widest uppercase">本月新增</div><div className="text-4xl font-light text-emerald-900">{stats.month}</div></div>
-                <div className="w-12 h-12 bg-emerald-50/50 rounded-2xl flex items-center justify-center text-emerald-400 relative z-10"><Activity strokeWidth={1.5} size={24}/></div>
-            </motion.div>
-            <motion.div initial={{opacity:0, y:10}} animate={{opacity:1,y:0}} transition={{delay:0.2}} className="bg-white rounded-[16px] p-6 shadow-[0_4px_20px_rgba(0,0,0,0.05)] flex items-center justify-between overflow-hidden relative">
-                <div className="absolute right-[-20px] top-[-20px] w-24 h-24 bg-gradient-to-br from-orange-50/50 to-transparent rounded-full"></div>
-                <div><div className="text-xs font-bold text-gray-400 mb-2 tracking-widest uppercase">当前待办</div><div className="text-4xl font-light text-orange-900">{stats.pending}</div></div>
-                <div className="w-12 h-12 bg-orange-50/50 rounded-2xl flex items-center justify-center text-orange-400 relative z-10"><ShieldAlert strokeWidth={1.5} size={24}/></div>
-            </motion.div>
+         {/* Grade Switcher & Metric Indicator Bar */}
+         <div className="space-y-4">
+            {/* Grade Switcher / Lock Banner */}
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-white/[0.03] px-5 py-3.5 rounded-2xl border border-white/10 shadow-sm">
+               <div className="flex items-center gap-3 flex-wrap">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 uppercase tracking-wider">
+                     <Layers size={15} className="text-indigo-500" />
+                     <span>当前年级档案:</span>
+                  </div>
+                  
+                  {/* If user is psych with 1 grade, show fixed badge */}
+                  {isPsych && userGrades.length === 1 ? (
+                     <div className="flex items-center gap-2">
+                        <span className="bg-indigo-600 text-white px-3.5 py-1 rounded-xl text-sm font-bold shadow-sm">
+                           {userGrades[0]}
+                        </span>
+                        <span className="text-xs text-slate-400 font-medium">(您当前负责该年级心理工作)</span>
+                     </div>
+                  ) : availableGradeOptions.length > 0 ? (
+                     <Segmented
+                        options={availableGradeOptions.map(g => ({
+                           label: <span className="font-bold px-2 py-0.5">{g}</span>,
+                           value: g
+                        }))}
+                        value={activeGrade}
+                        onChange={(val: any) => setActiveGrade(val)}
+                        className="bg-white/5 p-1 rounded-xl font-medium text-slate-200"
+                     />
+                  ) : (
+                     <span className="text-sm font-semibold text-slate-600">{activeGrade || '全部年级'}</span>
+                  )}
+               </div>
+
+               <div className="text-xs text-slate-400 font-medium flex items-center gap-2 self-end sm:self-auto">
+                  <span>共 <b className="text-white font-bold">{classesInCurrentGrade.length}</b> 个行政班级</span>
+                  <span>·</span>
+                  <span><b className="text-white font-bold">{currentGradeStudents.length}</b> 名在册学生</span>
+               </div>
+            </div>
+
+            {/* 3 Minimal Data Metric Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+               {loading ? (
+                  <>
+                     <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm"><Skeleton active paragraph={{ rows: 1 }} /></div>
+                     <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm"><Skeleton active paragraph={{ rows: 1 }} /></div>
+                     <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm"><Skeleton active paragraph={{ rows: 1 }} /></div>
+                  </>
+               ) : (
+                  <>
+                     <motion.div initial={{opacity:0, y:8}} animate={{opacity:1, y:0}} className="bg-white/[0.03] rounded-2xl p-5 border border-white/10 shadow-sm flex items-center justify-between relative overflow-hidden group hover:border-cyan-500/40 transition-all">
+                        <div className="space-y-1">
+                           <div className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                              <FolderOpen size={14} className="text-indigo-500" />
+                              <span>{activeGrade ? `${activeGrade} · ` : ''}谈心总次数</span>
+                           </div>
+                           <div className="flex items-baseline gap-2">
+                              <span className="text-3xl font-bold text-white font-mono tracking-tight">{totalConsultationsCount}</span>
+                              <span className="text-xs text-slate-400 font-medium">次累计归档</span>
+                           </div>
+                           <div className="text-[11px] text-slate-500 font-medium pt-0.5">
+                              包含多功能谈话与心理咨询
+                           </div>
+                        </div>
+                        <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center shrink-0 border border-indigo-500/20">
+                           <MessageCircle size={22} strokeWidth={1.75} />
+                        </div>
+                     </motion.div>
+
+                     <motion.div initial={{opacity:0, y:8}} animate={{opacity:1, y:0}} transition={{delay: 0.05}} className="bg-white/[0.03] rounded-2xl p-5 border border-white/10 shadow-sm flex items-center justify-between relative overflow-hidden group hover:border-emerald-500/40 transition-all">
+                        <div className="space-y-1">
+                           <div className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                              <Activity size={14} className="text-emerald-500" />
+                              <span>本月活跃覆盖</span>
+                           </div>
+                           <div className="flex items-baseline gap-2">
+                              <span className="text-3xl font-bold text-emerald-600 font-mono tracking-tight">{currentMonthRecords.length}</span>
+                              <span className="text-xs text-slate-400 font-medium">次 / 覆盖率 {coverageRate}%</span>
+                           </div>
+                           <div className="text-[11px] text-slate-500 font-medium pt-0.5">
+                              已覆盖 {uniqueStudentsTalked} 位学生
+                           </div>
+                        </div>
+                        <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-500/20">
+                           <TrendingUp size={22} strokeWidth={1.75} />
+                        </div>
+                     </motion.div>
+
+                     <motion.div initial={{opacity:0, y:8}} animate={{opacity:1, y:0}} transition={{delay: 0.1}} className="bg-white/[0.03] rounded-2xl p-5 border border-white/10 shadow-sm flex items-center justify-between relative overflow-hidden group hover:border-amber-500/40 transition-all">
+                        <div className="space-y-1">
+                           <div className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                              <ShieldAlert size={14} className="text-amber-500" />
+                              <span>需跟进预警人数</span>
+                           </div>
+                           <div className="flex items-baseline gap-2">
+                              <span className={`text-3xl font-bold font-mono tracking-tight ${warningStudentsCount > 0 ? 'text-amber-600' : 'text-slate-800'}`}>
+                                 {warningStudentsCount}
+                              </span>
+                              <span className="text-xs text-slate-400 font-medium">人需要关注</span>
+                           </div>
+                           <div className="text-[11px] text-slate-500 font-medium pt-0.5">
+                              {warningStudentsCount > 0 ? '⚠️ 包含各级心理预警学生' : '✅ 当前年级无预警学生'}
+                           </div>
+                        </div>
+                        <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border ${warningStudentsCount > 0 ? 'bg-amber-50 text-amber-600 border-amber-100/60' : 'bg-slate-50 text-slate-500 border-slate-100'}`}>
+                           <ShieldAlert size={22} strokeWidth={1.75} />
+                        </div>
+                     </motion.div>
+                  </>
+               )}
+            </div>
          </div>
-         
-         {/* Structure Iteration */}
-         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-           {loading ? <div className="col-span-full text-center py-20 text-indigo-400"><Spin size="large" /></div> : structure.map((g: any, i) => {
-              const icons = [<Hexagon className="text-blue-500" strokeWidth={1.5} size={22} />, <Sparkles className="text-emerald-500" strokeWidth={1.5} size={22} />, <Box className="text-purple-500" strokeWidth={1.5} size={22} />, <LayoutGrid className="text-orange-500" strokeWidth={1.5} size={22} />];
-              return (
-              <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} transition={{delay: i*0.1}} key={g.grade} className="bg-white rounded-[16px] p-8 shadow-[0_4px_20px_rgba(0,0,0,0.05)] border border-transparent hover:scale-[1.02] hover:border-blue-200 hover:shadow-[0_0_20px_rgba(191,219,254,0.4)] transform transition-all duration-300">
-                 <div className="flex items-center gap-4 mb-6">
-                    <div className="w-12 h-12 rounded-2xl bg-slate-50 flex items-center justify-center border border-gray-100 shadow-sm">{icons[i % icons.length]}</div>
-                    <h2 className="text-2xl font-bold text-gray-800 flex-1 tracking-wide">{g.grade} <span className="text-xs text-gray-400 font-medium ml-3 tracking-widest uppercase">{g.classes.length} CLASS</span></h2>
-                 </div>
-                 <Collapse ghost expandIconPlacement="end" className="consultation-collapse" onChange={(keys) => {
-                    const lastExpanded = keys.length > 0 ? keys[keys.length - 1] : null;
-                    if (lastExpanded) {
-                       handleClassExpand(g.grade, lastExpanded as string, true);
-                    }
-                 }} items={g.classes.map((cls: any) => {
-                    const key = `${g.grade}-${cls.name}`;
-                    return {
-                       key: cls.name,
-                       className: "bg-[#FAFAFA] mb-3 border border-gray-100 rounded-xl overflow-hidden hover:bg-white hover:border-blue-100 transition-colors",
-                       label: (
-                          <div className="flex items-center justify-between w-full pr-4">
-                             <div className="font-semibold text-gray-700 text-lg flex items-center gap-3">
-                                 <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
-                                 {cls.name}
-                             </div>
-                             <span className="text-xs bg-gray-50 text-gray-400 px-3 py-1 rounded-full font-medium tracking-wide border border-gray-100">
-                                {classData[key] ? `${classData[key].length} RECORDS` : 'LOADING'}
-                             </span>
-                          </div>
-                       ),
-                       children: (
-                          <div className="bg-white px-4 py-5 shadow-inner">
-                             <div className="mb-4 flex gap-3">
-                               {showTalkMode && (
-                                  <Button size="small" className="rounded-full text-emerald-600 bg-emerald-50 hover:bg-emerald-100 border-none font-bold px-4 tracking-wide" onClick={() => openTalkRecord(g.grade, cls.name)}>
-                                     录入该班学生谈话记录
-                                  </Button>
-                               )}
-                               {showPsychMode && (
-                                  <Button size="small" className="rounded-full text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border-none font-bold px-4 tracking-wide" onClick={() => openCounselingRecord(g.grade, cls.name)}>
-                                     新增该班学生咨询档案
-                                  </Button>
-                               )}
-                             </div>
-                             <Table 
-                               columns={columns} 
-                               dataSource={classData[key] || []} 
-                               rowKey="id" 
-                               pagination={{pageSize: 5}} 
-                               loading={loadingClasses[key]}
-                               size="small"
-                               className="custom-sub-table"
-                             />
-                          </div>
-                       )
-                    };
-                 })} />
-              </motion.div>
-           )})}
+
+         {/* 70/30 Workbench Layout */}
+         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            
+            {/* Left 70% (8 cols) - Bento Class Matrix */}
+            <div className="lg:col-span-8 space-y-4">
+               <div className="bg-white/[0.03] rounded-2xl p-6 border border-white/10 shadow-sm space-y-5">
+                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-2 border-b border-slate-100">
+                     <div>
+                        <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                           <LayoutGrid size={18} className="text-indigo-600" />
+                           <span>【{activeGrade || '当前年级'}】班级档案矩阵</span>
+                           <span className="text-xs font-semibold px-2 py-0.5 bg-white/10 text-slate-300 rounded-full">
+                              {classesInCurrentGrade.length} 班级
+                           </span>
+                        </h2>
+                        <p className="text-xs text-slate-400 mt-1">
+                           点击任意班级卡片，可快速展开该班所有学生的谈心记录与危机预警详情
+                        </p>
+                     </div>
+
+                     <div className="flex items-center gap-2">
+                        <Button 
+                           size="small" 
+                           onClick={() => openTalkRecord(activeGrade, '')}
+                           className="rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border-none"
+                        >
+                           + 快速录入
+                        </Button>
+                     </div>
+                  </div>
+
+                  {loading ? (
+                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                        {[1,2,3,4,5,6,7,8].map(i => (
+                           <div key={i} className="bg-slate-50/70 rounded-2xl p-4 border border-slate-100">
+                              <Skeleton active paragraph={{ rows: 2 }} />
+                           </div>
+                        ))}
+                     </div>
+                  ) : classesInCurrentGrade.length === 0 ? (
+                     <div className="py-12 text-center bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
+                        <Empty description={<span className="text-slate-400 text-sm">该年级下暂未设置班级架构</span>} />
+                     </div>
+                  ) : (
+                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                        {classesInCurrentGrade.map((cls: any) => {
+                           const clsConsultations = currentGradeConsultations.filter((c: any) => {
+                              const cc = c.student?.class || c.class;
+                              return cc === cls.name;
+                           });
+                           
+                           const clsStudents = currentGradeStudents.filter((s: any) => s.class === cls.name);
+                           const clsWarningCount = clsStudents.filter((s: any) => (s.warningLevel || 0) > 0).length;
+
+                           return (
+                              <motion.div
+                                 key={cls.name}
+                                 whileHover={{ y: -3, scale: 1.01 }}
+                                 whileTap={{ scale: 0.99 }}
+                                 onClick={() => setSelectedClassForDrawer({ grade: activeGrade, className: cls.name })}
+                                 className="bg-white/[0.03] rounded-2xl p-4 border border-white/10 shadow-sm hover:border-cyan-500/40 transition-all cursor-pointer flex flex-col justify-between group min-h-[145px] relative overflow-hidden"
+                              >
+                                 {/* Accent top line */}
+                                 <div className={`absolute top-0 left-0 right-0 h-1 ${clsWarningCount > 0 ? 'bg-amber-400' : 'bg-indigo-500'}`} />
+
+                                 <div>
+                                    <div className="flex items-center justify-between mb-2">
+                                       <span className="font-bold text-white text-base group-hover:text-cyan-300 transition-colors">
+                                          {cls.name}
+                                       </span>
+                                       <div className="w-6 h-6 rounded-lg bg-slate-50 group-hover:bg-indigo-50 text-slate-400 group-hover:text-indigo-600 flex items-center justify-center transition-colors">
+                                          <Users size={13} />
+                                       </div>
+                                    </div>
+
+                                    <div className="space-y-1.5 mt-2">
+                                       <div className="flex items-center justify-between text-xs text-slate-500">
+                                          <span>已谈心记录</span>
+                                          <span className="font-bold text-slate-700 font-mono">
+                                             {clsConsultations.length} 次
+                                          </span>
+                                       </div>
+
+                                       <div className="flex items-center justify-between text-xs text-slate-500">
+                                          <span>班级人数</span>
+                                          <span className="text-slate-600 font-medium">
+                                             {clsStudents.length} 人
+                                          </span>
+                                       </div>
+                                    </div>
+                                 </div>
+
+                                 <div className="pt-3 mt-3 border-t border-slate-100/80 flex items-center justify-between">
+                                    {clsWarningCount > 0 ? (
+                                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200/80">
+                                          <ShieldAlert size={11} className="text-amber-600" /> {clsWarningCount} 人预警
+                                       </span>
+                                    ) : (
+                                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">
+                                          <CheckCircleFilled className="text-[10px] text-emerald-500" /> 状态平稳
+                                       </span>
+                                    )}
+
+                                    <span className="text-[11px] font-bold text-indigo-600 group-hover:translate-x-0.5 transition-transform">
+                                       查看 &rarr;
+                                    </span>
+                                 </div>
+                              </motion.div>
+                           );
+                        })}
+                     </div>
+                  )}
+               </div>
+            </div>
+
+            {/* Right 30% (4 cols) - Recent Timeline & Follow-up */}
+            <div className="lg:col-span-4 space-y-4">
+               <div className="bg-white/[0.03] rounded-2xl p-6 border border-white/10 shadow-sm space-y-5">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                     <h2 className="text-base font-bold text-white flex items-center gap-2">
+                        <Activity size={17} className="text-emerald-500" />
+                        <span>近期谈心动态与待跟进</span>
+                     </h2>
+                     <span className="text-xs font-semibold px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-full">
+                        最新 {recentRecords.length} 笔
+                     </span>
+                  </div>
+
+                  {loading ? (
+                     <div className="space-y-4">
+                        <Skeleton active paragraph={{ rows: 2 }} />
+                        <Skeleton active paragraph={{ rows: 2 }} />
+                     </div>
+                  ) : recentRecords.length === 0 ? (
+                     <div className="py-10 text-center bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
+                        <Empty description={<span className="text-slate-400 text-xs">暂无近期谈心动态</span>} />
+                     </div>
+                  ) : (
+                     <div className="space-y-3">
+                        {recentRecords.map((r: any) => {
+                           const studentName = r.student?.name || r.name || '学生';
+                           const clsName = r.student?.class || r.class || '';
+                           const isTalk = r.recordType === 'talk';
+                           const dateStr = r.date ? new Date(r.date).toLocaleDateString() : '';
+
+                           return (
+                              <div
+                                 key={r.id}
+                                 onClick={() => {
+                                    setSelectedRecordForDetail(r);
+                                    setDetailModalVisible(true);
+                                 }}
+                                 className="p-3.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 hover:border-cyan-500/40 hover:shadow-sm transition-all cursor-pointer space-y-2 group"
+                              >
+                                 <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2">
+                                       <span className="text-lg leading-none">
+                                          {r.moodEmoji || (isTalk ? '💬' : '🧠')}
+                                       </span>
+                                       <div>
+                                          <div className="font-bold text-white text-xs sm:text-sm group-hover:text-cyan-300 transition-colors">
+                                             {studentName}
+                                             {clsName && <span className="text-xs text-slate-400 font-normal ml-1">({clsName})</span>}
+                                          </div>
+                                       </div>
+                                    </div>
+
+                                    <Tag color={isTalk ? (r.category === '心理关爱' ? 'error' : 'green') : 'indigo'} className="text-[10px] px-1.5 py-0 m-0 rounded-md font-bold">
+                                       {r.category || (isTalk ? '谈心谈话' : `咨询 · ${r.type || '面谈'}`)}
+                                    </Tag>
+                                 </div>
+
+                                 {r.topic && (
+                                    <div className="text-xs text-slate-600 line-clamp-1 font-medium bg-white/80 px-2 py-1 rounded border border-slate-100/60">
+                                       {r.topic}
+                                    </div>
+                                 )}
+
+                                 <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
+                                    <span className="font-mono">{dateStr}</span>
+                                    <span className="text-indigo-600 font-semibold group-hover:underline">
+                                       查阅详情 &rarr;
+                                    </span>
+                                 </div>
+                              </div>
+                           );
+                        })}
+                     </div>
+                  )}
+               </div>
+            </div>
          </div>
-         
-         <style dangerouslySetInnerHTML={{__html: `
-            .consultation-collapse .ant-collapse-item-active { border: 1px solid #93C5FD !important; box-shadow: 0 4px 20px rgba(59,130,246,0.08); }
-            .consultation-collapse .ant-collapse-header { padding: 16px 20px !important; }
-            .consultation-collapse .ant-collapse-content-box { padding: 0 !important; }
-            .custom-sub-table .ant-table-thead > tr > th { background: #F8FAFC !important; color: #64748B !important; font-weight: 700; border-bottom: 2px solid #F1F5F9; }
-         `}}></style>
-         
-         <TalkRecordForm 
-             visible={talkRecordVisible} 
-             onClose={() => setTalkRecordVisible(false)} 
+
+         {/* Class Records Details Drawer */}
+         <Drawer
+            open={!!selectedClassForDrawer}
+            onClose={() => {
+               setSelectedClassForDrawer(null);
+               setClassDrawerSearch('');
+            }}
+            width={780}
+            title={
+               <div className="flex items-center justify-between w-full pr-4">
+                  <div className="flex items-center gap-2">
+                     <span className="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
+                     <span className="font-bold text-lg text-slate-800">
+                        {selectedClassForDrawer?.grade} · {selectedClassForDrawer?.className} 谈心与咨询档案
+                     </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                     {showTalkMode && (
+                        <Button 
+                           size="small"
+                           onClick={() => openTalkRecord(selectedClassForDrawer?.grade, selectedClassForDrawer?.className)}
+                           className="bg-emerald-600 text-white rounded-lg font-bold border-none"
+                        >
+                           + 录入谈心
+                        </Button>
+                     )}
+                     {showPsychMode && (
+                        <Button 
+                           size="small"
+                           type="primary"
+                           onClick={() => openCounselingRecord(selectedClassForDrawer?.grade, selectedClassForDrawer?.className)}
+                           className="bg-indigo-600 rounded-lg font-bold"
+                        >
+                           + 心理咨询
+                        </Button>
+                     )}
+                  </div>
+               </div>
+            }
+         >
+            {selectedClassForDrawer && (
+               <div className="space-y-5">
+                  {/* Class mini dashboard */}
+                  <div className="grid grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                     <div>
+                        <span className="text-xs text-slate-400 block font-medium">班级在册人数</span>
+                        <span className="text-xl font-bold text-slate-800 font-mono">{selectedClassStudents.length} 人</span>
+                     </div>
+                     <div>
+                        <span className="text-xs text-slate-400 block font-medium">累计归档记录</span>
+                        <span className="text-xl font-bold text-indigo-600 font-mono">{selectedClassRecords.length} 次</span>
+                     </div>
+                     <div>
+                        <span className="text-xs text-slate-400 block font-medium">心理预警学生</span>
+                        <span className={`text-xl font-bold font-mono ${selectedClassWarningCount > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                           {selectedClassWarningCount} 人
+                        </span>
+                     </div>
+                  </div>
+
+                  {/* Search bar */}
+                  <div className="flex items-center gap-3">
+                     <Input 
+                        placeholder="按学生姓名、核心议题搜索记录..." 
+                        value={classDrawerSearch}
+                        onChange={e => setClassDrawerSearch(e.target.value)}
+                        allowClear
+                        prefix={<SearchOutlined className="text-slate-400" />}
+                        className="rounded-xl h-10"
+                     />
+                  </div>
+
+                  {/* Table */}
+                  <Table 
+                     columns={columns} 
+                     dataSource={selectedClassRecords} 
+                     rowKey="id" 
+                     pagination={{ pageSize: 8, showTotal: (total) => `共 ${total} 条记录` }} 
+                     size="small"
+                     onRow={(record) => ({
+                       onClick: () => {
+                         setSelectedRecordForDetail(record);
+                         setDetailModalVisible(true);
+                       },
+                       className: "cursor-pointer hover:bg-indigo-50/40 transition-colors"
+                     })}
+                  />
+               </div>
+            )}
+         </Drawer>
+
+         <TalkRecordModal 
+             isOpen={isTalkModalOpen || talkRecordVisible}
+             visible={isTalkModalOpen || talkRecordVisible} 
+             onClose={() => {
+                setIsTalkModalOpen(false);
+                setTalkRecordVisible(false);
+             }} 
+             onSuccess={() => {
+                setIsTalkModalOpen(false);
+                setTalkRecordVisible(false);
+                loadData();
+             }}
              onSubmit={handleCreate}
              grade={selectedContext.grade}
              className={selectedContext.className}
              defaultName={selectedContext.studentName}
              studentsList={studentsList}
+             gradesList={gradesList}
          />
 
-         {/* Legacy Counseling form for psych teacher */}
+         {/* Counseling form for psych teacher */}
          <Modal open={createModalVisible} onCancel={() => setCreateModalVisible(false)} title={<span className="font-bold text-lg">新增心理辅导咨访档案</span>} footer={null} destroyOnHidden width={700}>
-            <Form layout="vertical" onFinish={handleCreate} className="mt-4 pb-4" initialValues={{ isSharedWithHeadTeacher: false, isSharedWithGradeManager: false, ...selectedContext }}>
-               <div className="grid grid-cols-2 gap-4">
-               <Form.Item name="name" label={<span className="font-semibold text-gray-700">学生姓名</span>} rules={[{required: true}]}>
-                  <Input placeholder="输入学生姓名" className="rounded-xl h-11 bg-gray-50 focus:bg-white" />
-               </Form.Item>
-               <div className="grid grid-cols-2 gap-2">
-                  <Form.Item name="grade" label={<span className="font-semibold text-gray-700">年级</span>} rules={[{required: true}]}>
-                     <Input placeholder="如: 23级" className="rounded-xl h-11 bg-gray-50 focus:bg-white" />
+            <Form form={counselingForm} layout="vertical" onFinish={handleCreate} className="mt-4 pb-4">
+               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <Form.Item 
+                      name="grade" 
+                      label={<span className="font-semibold text-gray-700">所属年级</span>} 
+                      rules={[{required: true, message: '请输入或选择年级'}]}
+                   >
+                      <AutoComplete
+                         placeholder="输入或选择年级"
+                         options={(gradesList || []).map((g: any) => ({
+                            value: g.name,
+                            label: g.name,
+                            id: g.id
+                         }))}
+                         onSelect={(val: string, option: any) => {
+                            counselingForm.setFieldsValue({
+                               grade: val,
+                               gradeId: option?.id
+                            });
+                         }}
+                         onChange={(val: string) => {
+                            const matched = (gradesList || []).find((g: any) => g.name === val);
+                            counselingForm.setFieldsValue({
+                               grade: val,
+                               gradeId: matched ? matched.id : undefined
+                            });
+                         }}
+                         filterOption={(inputValue, option) =>
+                            (option?.label as string || "").toUpperCase().indexOf(inputValue.toUpperCase()) !== -1
+                         }
+                      >
+                         <Input placeholder="如: 26级、高一" className="rounded-xl h-11 bg-gray-50 focus:bg-white text-base" />
+                      </AutoComplete>
+                   </Form.Item>
+                   <Form.Item name="gradeId" hidden><Input /></Form.Item>
+
+                  <Form.Item name="class" label={<span className="font-semibold text-gray-700">班级</span>} rules={[{required: true, message: '请输入班级'}]}>
+                     <Input 
+                        placeholder="如: 2301班" 
+                        className="rounded-xl h-11 bg-gray-50 focus:bg-white"
+                        onChange={(e) => {
+                           const val = e.target.value;
+                           if (val && gradesList.length > 0 && !counselingForm.getFieldValue('gradeId')) {
+                              const matched = gradesList.find((g: any) => val.includes(g.name) || val.startsWith(g.name.replace('级', '')));
+                              if (matched) {
+                                 counselingForm.setFieldsValue({ gradeId: matched.id, grade: matched.name });
+                              }
+                           }
+                        }}
+                     />
                   </Form.Item>
-                  <Form.Item name="class" label={<span className="font-semibold text-gray-700">班级</span>} rules={[{required: true}]}>
-                     <Input placeholder="如: 2301班" className="rounded-xl h-11 bg-gray-50 focus:bg-white" />
+
+                  <Form.Item name="name" label={<span className="font-semibold text-gray-700">学生姓名</span>} rules={[{required: true, message: '请输入姓名'}]}>
+                     <AutoComplete
+                        placeholder="输入姓名或快速选择"
+                        options={(studentsList || []).map((s: any) => ({
+                           value: s.name,
+                           label: `${s.name} (${s.grade || ''} ${s.class || ''})`,
+                           student: s
+                        }))}
+                        onSelect={(val: string, option: any) => {
+                           if (option?.student) {
+                              const st = option.student;
+                              counselingForm.setFieldsValue({
+                                 name: st.name,
+                                 class: st.class,
+                                 grade: st.grade
+                              });
+                              const matched = gradesList.find((g: any) => g.name === st.grade || g.id === st.gradeId);
+                              if (matched) {
+                                 counselingForm.setFieldsValue({ gradeId: matched.id, grade: matched.name });
+                              }
+                           }
+                        }}
+                        filterOption={(inputValue, option) =>
+                           (option?.label as string || '').toUpperCase().indexOf(inputValue.toUpperCase()) !== -1
+                        }
+                     >
+                        <Input placeholder="输入学生姓名" className="rounded-xl h-11 bg-gray-50 focus:bg-white" />
+                     </AutoComplete>
                   </Form.Item>
                </div>
-               
-               <Form.Item name="date" label={<span className="font-semibold text-gray-700">辅导日期</span>} rules={[{required: true}]}>
-                  <Input type="date" className="h-11 rounded-xl bg-gray-50 focus:bg-white" />
-               </Form.Item>
-               <Form.Item name="type" label={<span className="font-semibold text-gray-700">辅导形式</span>} rules={[{required: true}]}>
-                  <Select className="h-11"><Option value="面谈">面谈</Option><Option value="电话">电话</Option><Option value="网络">网络</Option><Option value="其他">其他</Option></Select>
-               </Form.Item>
-               <Form.Item name="duration" label={<span className="font-semibold text-gray-700">辅导时长(分钟)</span>}>
-                  <Input type="number" className="rounded-xl h-11 bg-gray-50 focus:bg-white" />
-               </Form.Item>
-               <Form.Item name="count" label={<span className="font-semibold text-gray-700">第几次辅导</span>}>
-                  <Input type="number" className="rounded-xl h-11 bg-gray-50 focus:bg-white" />
-               </Form.Item>
+
+               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-2">
+                  <Form.Item name="date" label={<span className="font-semibold text-gray-700">辅导日期</span>} rules={[{required: true}]}>
+                     <Input type="date" className="h-11 rounded-xl bg-gray-50 focus:bg-white" />
+                  </Form.Item>
+                  <Form.Item name="type" label={<span className="font-semibold text-gray-700">辅导形式</span>} rules={[{required: true}]} initialValue="面谈">
+                     <Select className="h-11"><Option value="面谈">面谈</Option><Option value="电话">电话</Option><Option value="网络">网络</Option><Option value="其他">其他</Option></Select>
+                  </Form.Item>
+                  <Form.Item name="duration" label={<span className="font-semibold text-gray-700">辅导时长(分钟)</span>}>
+                     <Input type="number" className="rounded-xl h-11 bg-gray-50 focus:bg-white" placeholder="45" />
+                  </Form.Item>
+                  <Form.Item name="count" label={<span className="font-semibold text-gray-700">第几次辅导</span>}>
+                     <Input type="number" className="rounded-xl h-11 bg-gray-50 focus:bg-white" placeholder="1" />
+                  </Form.Item>
                </div>
                
                <Form.Item name="topic" label={<span className="font-semibold text-gray-700">主要议题/来访原因</span>} className="col-span-2" rules={[{required: true}]}>
@@ -1506,6 +1911,9 @@ function Consultations() {
                <Form.Item name="suggestion" label={<span className="font-semibold text-gray-700">后续跟踪计划</span>} className="col-span-2">
                <Input.TextArea rows={2} className="rounded-xl bg-gray-50 focus:bg-white" />
                </Form.Item>
+
+               {/* Hidden field for grade name sync */}
+               <Form.Item name="grade" hidden><Input /></Form.Item>
 
                {showPsychMode && (
                   <div className="col-span-2 bg-[#F8FAFC] rounded-2xl p-5 mb-6 border border-[#E2E8F0]">
@@ -1528,6 +1936,368 @@ function Consultations() {
                </div>
             </Form>
          </Modal>
+      
+
+          {/* Record Detail Modal */}
+          <Modal 
+             open={detailModalVisible} 
+             onCancel={() => setDetailModalVisible(false)} 
+             title={null}
+             footer={null}
+             width={720}
+             destroyOnHidden
+             className="record-detail-modal"
+          >
+             {selectedRecordForDetail && (
+                <div className="py-2 space-y-5">
+                   {/* Top Banner */}
+                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-gray-100">
+                      <div className="flex items-center gap-3">
+                         <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shadow-sm ${selectedRecordForDetail.recordType === "talk" ? "bg-emerald-50 text-emerald-600" : "bg-indigo-50 text-indigo-600"}`}>
+                            {selectedRecordForDetail.moodEmoji || (selectedRecordForDetail.recordType === "talk" ? "💬" : "🧠")}
+                         </div>
+                         <div>
+                            <div className="flex items-center gap-2">
+                               <h3 className="text-xl font-bold text-gray-800">
+                                  {selectedRecordForDetail.student?.name || selectedRecordForDetail.name || "学生"} 的档案记录
+                               </h3>
+                               <Tag color={selectedRecordForDetail.recordType === "talk" ? "emerald" : "indigo"} className="rounded-full px-2.5 font-semibold">
+                                  {selectedRecordForDetail.recordType === "talk" ? "多功能谈心谈话" : "专业心理咨询"}
+                               </Tag>
+                            </div>
+                            <p className="text-xs text-gray-400 mt-0.5">
+                               记录编号: #{selectedRecordForDetail.id} · 创建于 {new Date(selectedRecordForDetail.createdAt || selectedRecordForDetail.date).toLocaleString()}
+                            </p>
+                         </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                         {selectedRecordForDetail.category && (
+                            <span className="px-3 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded-full text-xs font-bold">
+                               {selectedRecordForDetail.category}
+                            </span>
+                         )}
+                         {selectedRecordForDetail.moodScore !== undefined && selectedRecordForDetail.moodScore !== null && (
+                            <span className="px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full text-xs font-bold">
+                               情绪指数: {selectedRecordForDetail.moodScore}/10
+                            </span>
+                         )}
+                      </div>
+                   </div>
+
+                   {/* Basic Info Bar */}
+                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-100 text-xs">
+                      <div>
+                         <span className="text-gray-400 block mb-1">所属年级/班级</span>
+                         <span className="font-bold text-gray-700 text-sm">
+                            {selectedRecordForDetail.grade?.name || selectedRecordForDetail.grade || selectedRecordForDetail.student?.grade || "-"} · {selectedRecordForDetail.student?.class || selectedRecordForDetail.class || "-"}
+                         </span>
+                      </div>
+                      <div>
+                         <span className="text-gray-400 block mb-1">谈话/辅导日期</span>
+                         <span className="font-bold text-gray-700 text-sm">
+                            {selectedRecordForDetail.date ? new Date(selectedRecordForDetail.date).toLocaleDateString() : "-"}
+                         </span>
+                      </div>
+                      <div>
+                         <span className="text-gray-400 block mb-1">形式与时长</span>
+                         <span className="font-bold text-gray-700 text-sm">
+                            {selectedRecordForDetail.type || "面对面谈话"} {selectedRecordForDetail.duration ? `(${selectedRecordForDetail.duration}分钟)` : ""}
+                         </span>
+                      </div>
+                      <div>
+                         <span className="text-gray-400 block mb-1">辅导轮次</span>
+                         <span className="font-bold text-gray-700 text-sm">
+                            第 {selectedRecordForDetail.count || 1} 次谈话
+                         </span>
+                      </div>
+                   </div>
+
+                   {/* Creator & Last Modified Info Bar */}
+                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-100 text-xs">
+                      <div>
+                         <span className="text-gray-400 block mb-1">档案创建人</span>
+                         <span className="font-bold text-gray-700 text-sm">
+                            {selectedRecordForDetail.teacherName || (selectedRecordForDetail.teacherId === user?.id ? (user?.name || user?.username) : `教师 (ID:${selectedRecordForDetail.teacherId})`)}
+                         </span>
+                      </div>
+                      <div>
+                         <span className="text-gray-400 block mb-1">最后修改</span>
+                         <span className="font-bold text-gray-700 text-sm">
+                            {selectedRecordForDetail.lastModifiedById || selectedRecordForDetail.lastModifiedByName ? (
+                               <span className="text-indigo-700 font-semibold">
+                                  {new Date(selectedRecordForDetail.updatedAt).toLocaleString('zh-CN', { hour12: false })} · {selectedRecordForDetail.lastModifiedByName || `教师(ID:${selectedRecordForDetail.lastModifiedById})`}
+                               </span>
+                            ) : (
+                               <span className="text-slate-400 font-normal">尚未修改</span>
+                            )}
+                         </span>
+                      </div>
+                   </div>
+
+                   {/* Content Blocks */}
+                   <div className="space-y-4">
+                      {selectedRecordForDetail.topic && (
+                         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
+                            <div className="text-xs font-bold text-gray-400 tracking-wider uppercase mb-1.5 flex items-center gap-1.5">
+                               <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span> 核心议题 / 谈话主题
+                            </div>
+                            <div className="text-gray-800 font-semibold text-base">{selectedRecordForDetail.topic}</div>
+                         </div>
+                      )}
+
+                      <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
+                         <div className="text-xs font-bold text-gray-400 tracking-wider uppercase mb-1.5 flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> 谈话记录与主要倾诉内容
+                         </div>
+                         <div className="text-gray-700 whitespace-pre-wrap text-sm leading-relaxed bg-slate-50/50 p-3 rounded-xl">
+                            {selectedRecordForDetail.content || "暂无详细记录内容"}
+                         </div>
+                      </div>
+
+                      {selectedRecordForDetail.behavior && (
+                         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
+                            <div className="text-xs font-bold text-gray-400 tracking-wider uppercase mb-1.5 flex items-center gap-1.5">
+                               <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span> 情绪状态与行为表现观察
+                            </div>
+                            <div className="text-gray-700 whitespace-pre-wrap text-sm leading-relaxed">
+                               {selectedRecordForDetail.behavior}
+                            </div>
+                         </div>
+                      )}
+
+                      {selectedRecordForDetail.assessment && (
+                         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
+                            <div className="text-xs font-bold text-gray-400 tracking-wider uppercase mb-1.5 flex items-center gap-1.5">
+                               <span className="w-1.5 h-1.5 rounded-full bg-purple-500"></span> 专业评估与原因分析
+                            </div>
+                            <div className="text-gray-700 whitespace-pre-wrap text-sm leading-relaxed">
+                               {selectedRecordForDetail.assessment}
+                            </div>
+                         </div>
+                      )}
+
+                      {selectedRecordForDetail.intervention && (
+                         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
+                            <div className="text-xs font-bold text-gray-400 tracking-wider uppercase mb-1.5 flex items-center gap-1.5">
+                               <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span> 干预方案与指导措施
+                            </div>
+                            <div className="text-gray-700 whitespace-pre-wrap text-sm leading-relaxed">
+                               {selectedRecordForDetail.intervention}
+                            </div>
+                         </div>
+                      )}
+
+                      {selectedRecordForDetail.suggestion && (
+                         <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
+                            <div className="text-xs font-bold text-gray-400 tracking-wider uppercase mb-1.5 flex items-center gap-1.5">
+                               <span className="w-1.5 h-1.5 rounded-full bg-teal-500"></span> 后续跟踪与建议计划
+                            </div>
+                            <div className="text-gray-700 whitespace-pre-wrap text-sm leading-relaxed">
+                               {selectedRecordForDetail.suggestion}
+                            </div>
+                         </div>
+                      )}
+
+                      {/* Sharing & Privacy Banner */}
+                      <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/60 flex items-center justify-between text-xs text-gray-600">
+                         <div className="flex items-center gap-2">
+                            <span className="font-bold text-gray-700">协同授权状态:</span>
+                            <span>{selectedRecordForDetail.isSharedWithHeadTeacher ? "✅ 已抄送班主任" : "🔒 未对班主任开放"}</span>
+                            <span>·</span>
+                            <span>{selectedRecordForDetail.isSharedWithGradeManager ? "✅ 已抄送年级组长" : "🔒 未对年级组长开放"}</span>
+                         </div>
+                         <span className="text-gray-400 font-mono">严格遵循保密规范</span>
+                      </div>
+                   </div>
+
+                   {/* Footer */}
+                   <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-2 pt-3 border-t border-gray-100">
+                      <Button 
+                         onClick={() => {
+                            window.print();
+                         }} 
+                         icon={<FileTextOutlined />} 
+                         className="rounded-full font-medium"
+                      >
+                         打印/导出本条记录
+                      </Button>
+                      <div className="flex items-center gap-2 justify-end">
+                         {user?.role === 'psychology_teacher' && selectedRecordForDetail.teacherId === user.id && (
+                            <Button 
+                               type="default" 
+                               icon={<EditOutlined />} 
+                               onClick={() => openEditConsultation(selectedRecordForDetail)} 
+                               className="rounded-full px-5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200 font-bold shadow-sm"
+                            >
+                               编辑咨询记录
+                            </Button>
+                         )}
+                         <Button 
+                            type="primary" 
+                            onClick={() => setDetailModalVisible(false)} 
+                            className="rounded-full px-8 bg-indigo-600 font-bold"
+                         >
+                            关闭
+                         </Button>
+                      </div>
+                   </div>
+                </div>
+             )}
+          </Modal>
+
+          {/* Edit Consultation Modal */}
+          <Modal 
+             open={editModalVisible} 
+             onCancel={() => setEditModalVisible(false)} 
+             title={<span className="font-bold text-lg">编辑心理咨询/谈心记录</span>} 
+             footer={null} 
+             destroyOnHidden 
+             width={720}
+          >
+             {selectedRecordForDetail && (
+                <Form 
+                   form={editConsultationForm} 
+                   layout="vertical" 
+                   onFinish={handleEditSubmit} 
+                   className="mt-4 pb-2 space-y-4"
+                >
+                   {/* Read-only Student & Creator Info Box */}
+                   <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-3">
+                      <div className="flex items-center justify-between text-xs text-amber-700 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200 font-medium">
+                         <span>ℹ️ 学生身份及档案归属信息已被系统严格锁定，不可篡改；仅支持修改咨询与干预记录内容。</span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                         <div>
+                            <span className="text-gray-400 block mb-0.5">学生姓名 (只读)</span>
+                            <span className="font-bold text-gray-800 text-sm">
+                               {selectedRecordForDetail.student?.name || selectedRecordForDetail.name || '-'}
+                            </span>
+                         </div>
+                         <div>
+                            <span className="text-gray-400 block mb-0.5">所属年级/班级 (只读)</span>
+                            <span className="font-bold text-gray-800 text-sm">
+                               {selectedRecordForDetail.grade?.name || selectedRecordForDetail.grade || selectedRecordForDetail.student?.grade || '-'} · {selectedRecordForDetail.student?.class || selectedRecordForDetail.class || '-'}
+                            </span>
+                         </div>
+                         <div>
+                            <span className="text-gray-400 block mb-0.5">档案创建人 (只读)</span>
+                            <span className="font-bold text-gray-800 text-sm">
+                               {selectedRecordForDetail.teacherName || (selectedRecordForDetail.teacherId === user?.id ? (user?.name || user?.username) : `教师 (ID:${selectedRecordForDetail.teacherId})`)}
+                            </span>
+                         </div>
+                      </div>
+                   </div>
+
+                   {/* Basic Session Config */}
+                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <Form.Item name="date" label={<span className="font-semibold text-gray-700">谈话/辅导日期</span>} rules={[{required: true, message: '请选择日期'}]}>
+                         <Input type="date" className="h-10 rounded-xl bg-gray-50 focus:bg-white" />
+                      </Form.Item>
+                      <Form.Item name="type" label={<span className="font-semibold text-gray-700">形式</span>} rules={[{required: true, message: '请选择形式'}]}>
+                         <Select className="h-10">
+                            <Option value="面谈">面谈</Option>
+                            <Option value="面对面谈话">面对面谈话</Option>
+                            <Option value="电话">电话</Option>
+                            <Option value="网络">网络</Option>
+                            <Option value="其他">其他</Option>
+                         </Select>
+                      </Form.Item>
+                      <Form.Item name="duration" label={<span className="font-semibold text-gray-700">时长(分钟)</span>}>
+                         <Input type="number" className="rounded-xl h-10 bg-gray-50 focus:bg-white" placeholder="45" />
+                      </Form.Item>
+                      <Form.Item name="count" label={<span className="font-semibold text-gray-700">第几次辅导</span>}>
+                         <Input type="number" className="rounded-xl h-10 bg-gray-50 focus:bg-white" placeholder="1" />
+                      </Form.Item>
+                   </div>
+
+                   {selectedRecordForDetail.recordType === 'talk' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                         <Form.Item name="category" label={<span className="font-semibold text-gray-700">谈话分类</span>}>
+                            <Select className="h-10">
+                               <Option value="日常常规">日常常规</Option>
+                               <Option value="学习成绩">学习成绩</Option>
+                               <Option value="违章违纪">违章违纪</Option>
+                               <Option value="心理关爱">心理关爱</Option>
+                            </Select>
+                         </Form.Item>
+                         <Form.Item name="moodScore" label={<span className="font-semibold text-gray-700">情绪指数 (1-10)</span>}>
+                            <Input type="number" min={1} max={10} className="rounded-xl h-10 bg-gray-50 focus:bg-white" placeholder="5" />
+                         </Form.Item>
+                      </div>
+                   )}
+
+                   {/* Content Fields */}
+                   <Form.Item name="topic" label={<span className="font-semibold text-gray-700">主要议题 / 来访原因</span>} rules={[{required: true, message: '请输入主要议题'}]}>
+                      <Input.TextArea rows={2} className="rounded-xl bg-gray-50 focus:bg-white" placeholder="核心干预问题..." />
+                   </Form.Item>
+
+                   <Form.Item name="content" label={<span className="font-semibold text-gray-700">谈话记录与主要倾诉内容</span>} rules={[{required: true, message: '请输入倾诉内容'}]}>
+                      <Input.TextArea rows={3} className="rounded-xl bg-gray-50 focus:bg-white" placeholder="学生反应与自述核心..." />
+                   </Form.Item>
+
+                   <Form.Item name="behavior" label={<span className="font-semibold text-gray-700">情绪状态与行为表现观察</span>}>
+                      <Input.TextArea rows={2} className="rounded-xl bg-gray-50 focus:bg-white" placeholder="如：神情焦虑、眼神闪躲、表达条理清晰等..." />
+                   </Form.Item>
+
+                   <Form.Item name="assessment" label={<span className="font-semibold text-gray-700">专业评估与原因分析</span>}>
+                      <Input.TextArea rows={2} className="rounded-xl bg-gray-50 focus:bg-white" placeholder="专业视角的评估分析..." />
+                   </Form.Item>
+
+                   <Form.Item name="intervention" label={<span className="font-semibold text-gray-700">干预方案与指导措施</span>}>
+                      <Input.TextArea rows={3} className="rounded-xl bg-gray-50 focus:bg-white" placeholder="实际操作与安抚策略..." />
+                   </Form.Item>
+
+                   <Form.Item name="suggestion" label={<span className="font-semibold text-gray-700">后续跟踪与建议计划 (对学生)</span>}>
+                      <Input.TextArea rows={2} className="rounded-xl bg-gray-50 focus:bg-white" placeholder="后续关爱跟踪计划..." />
+                   </Form.Item>
+
+                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <Form.Item name="teacherSuggestion" label={<span className="font-semibold text-gray-700">对班主任/学校的协同建议</span>}>
+                         <Input.TextArea rows={2} className="rounded-xl bg-gray-50 focus:bg-white" placeholder="如需班主任协同关注请填写..." />
+                      </Form.Item>
+                      <Form.Item name="parentSuggestion" label={<span className="font-semibold text-gray-700">对家长的协同建议</span>}>
+                         <Input.TextArea rows={2} className="rounded-xl bg-gray-50 focus:bg-white" placeholder="如需家校协同请填写..." />
+                      </Form.Item>
+                   </div>
+
+                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <Form.Item name="crisisRisk" label={<span className="font-semibold text-gray-700">危机风险评估</span>}>
+                         <Select className="h-10">
+                            <Option value="无">无危机风险</Option>
+                            <Option value="低">低度关注</Option>
+                            <Option value="中">中度关注</Option>
+                            <Option value="较高">较高风险</Option>
+                            <Option value="极高">极高危预警</Option>
+                         </Select>
+                      </Form.Item>
+                   </div>
+
+                   {/* Sharing Switch */}
+                   <div className="bg-[#F8FAFC] rounded-2xl p-4 border border-[#E2E8F0]">
+                      <div className="font-bold text-slate-800 mb-2 flex items-center gap-2 text-xs">
+                         <ShareAltOutlined className="text-indigo-500" /> 记录共享与协同授权
+                      </div>
+                      <div className="flex gap-6">
+                         <Form.Item name="isSharedWithHeadTeacher" valuePropName="checked" className="mb-0">
+                            <Switch checkedChildren="已开放给班主任" unCheckedChildren="不对班主任开放" className="mr-2" />
+                         </Form.Item>
+                         <Form.Item name="isSharedWithGradeManager" valuePropName="checked" className="mb-0">
+                            <Switch checkedChildren="已开放给年级组长" unCheckedChildren="不对年级组长开放" className="mr-2" />
+                         </Form.Item>
+                      </div>
+                   </div>
+
+                   {/* Footer Buttons */}
+                   <div className="flex justify-end gap-3 pt-3 border-t border-gray-100">
+                      <Button onClick={() => setEditModalVisible(false)} className="rounded-full h-10 px-6 font-semibold">取消</Button>
+                      <Button type="primary" htmlType="submit" loading={isEditSubmitting} className="rounded-full bg-indigo-600 h-10 px-8 font-bold shadow-md hover:shadow-lg transition-all">
+                         保存修改
+                      </Button>
+                   </div>
+                </Form>
+             )}
+          </Modal>
       </div>
     </div>
   );
@@ -1544,10 +2314,11 @@ function PsychologicalTests() {
   const [studentsList, setStudentsList] = useState<any[]>([]);
 
   const loadData = () => {
+    setLoading(true);
     axiosInstance.get('/tests').then(res => {
       setTests(Array.isArray(res.data) ? res.data : []);
       setLoading(false);
-    });
+    }).catch(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -1563,16 +2334,86 @@ function PsychologicalTests() {
     { title: '班级', dataIndex: ['student', 'class'], key: 'class' },
     { title: '测试名称', dataIndex: 'testName', key: 'testName', render: (v: string) => <Tag color="blue">{v}</Tag> },
     { title: '分数', dataIndex: 'score', key: 'score', render: (v: number) => <span className="font-mono font-bold text-lg">{v}</span> },
+    {
+      title: '评估等级',
+      key: 'evaluationLevel',
+      render: (_: any, r: any) => {
+        const level = r.evaluationLevel || r.level || (r.alertScore === 1 ? '一级预警' : r.alertScore === 2 ? '二级预警' : r.alertScore === 3 ? '三级预警' : '正常/低风险');
+        const color = r.alertScore === 1 ? 'red' : r.alertScore === 2 ? 'orange' : r.alertScore === 3 ? 'gold' : 'green';
+        return <Tag color={color}>{level}</Tag>;
+      }
+    },
     { title: '建议', dataIndex: 'suggestion', key: 'suggestion' },
     { title: '日期', dataIndex: 'date', key: 'date', render: (d: string) => new Date(d).toLocaleDateString() },
+    {
+      title: '操作',
+      key: 'action',
+      render: (_: any, record: any) => (
+        <Button 
+          type="link" 
+          onClick={() => setTestResult({
+            ...record,
+            studentName: record.student?.name || record.studentName,
+            grade: record.student?.grade,
+            class: record.student?.class,
+            level: record.evaluationLevel || record.level || (record.alertScore === 1 ? '一级预警' : record.alertScore === 2 ? '二级预警' : record.alertScore === 3 ? '三级预警' : '正常/低风险'),
+            alertScore: record.alertScore !== undefined ? record.alertScore : 0
+          })}
+        >
+          查看详情/AI解读
+        </Button>
+      )
+    }
   ];
+
+  const findOrCreateStudent = async (nameInput: string, classInput: string, gradeInput?: string, studentIdInput?: number, studentNumInput?: string) => {
+    const cleanName = nameInput?.trim() || '';
+    const cleanClass = classInput?.trim() || '';
+    const cleanGrade = gradeInput?.trim() || '';
+
+    // 1. Priority: studentId
+    if (studentIdInput) {
+      const found = studentsList.find((s: any) => s.id === studentIdInput);
+      if (found) return found;
+    }
+
+    // 2. Priority: studentNumber
+    if (studentNumInput?.trim()) {
+      const found = studentsList.find((s: any) => s.studentNumber === studentNumInput.trim());
+      if (found) return found;
+    }
+
+    // 3. Priority: 姓名 + 年级 + 班级 (Strict match)
+    let st = studentsList.find((s: any) => {
+      const matchName = s.name?.trim() === cleanName;
+      const matchClass = s.class?.trim() === cleanClass || (cleanClass && s.class?.replace(/[^\d]/g, '') === cleanClass.replace(/[^\d]/g, ''));
+      const matchGrade = !cleanGrade || s.grade?.trim() === cleanGrade || s.grade?.replace(/[^\d]/g, '') === cleanGrade.replace(/[^\d]/g, '');
+      return matchName && matchClass && matchGrade;
+    });
+
+    if (!st) {
+      if (!cleanGrade) {
+        throw new Error('新建学生档案必须提供年级信息（如：26级）');
+      }
+      if (!cleanClass) {
+        throw new Error('新建学生档案必须提供班级信息（如：2601班）');
+      }
+      const res = await axiosInstance.post('/students', { 
+        name: cleanName, 
+        class: cleanClass, 
+        grade: cleanGrade 
+      });
+      st = res.data;
+    }
+
+    return st;
+  };
 
   const handleCreate = async (values: any) => {
     try {
-      let st = studentsList.find(s => s.name === values.name && s.class === values.class);
-      if (!st) {
-          const res = await axiosInstance.post('/students', { name: values.name, class: values.class, grade: values.grade || '未知年级' });
-          st = res.data;
+      const st = await findOrCreateStudent(values.name, values.class, values.grade);
+      if (!st || !st.id) {
+        throw new Error('未关联到有效学生档案');
       }
       
       const payload = { ...values, studentId: st.id };
@@ -1585,68 +2426,121 @@ function PsychologicalTests() {
       message.success('测评添加成功');
       setCreateModalVisible(false);
       loadData();
-    } catch(err) {
-      message.error('保存失败');
+    } catch(err: any) {
+      console.error('保存测评失败:', err);
+      const msg = err.response?.data?.error || err.message || '保存失败';
+      message.error(`保存失败: ${msg}`);
     }
   };
 
   const handleOnlineTestSubmit = async (values: any) => {
       try {
-          let st = studentsList.find(s => s.name === values.name && s.class === values.class);
-          if (!st) {
-              const res = await axiosInstance.post('/students', { name: values.name, class: values.class, grade: values.grade || '未知年级' });
-              st = res.data;
+          const st = await findOrCreateStudent(values.name, values.class, values.grade);
+          if (!st || !st.id) {
+            throw new Error('未关联到有效学生档案');
           }
 
           const testDef = PSYCHO_TESTS[values.testType];
           if(!testDef) return;
 
-          let totalScore = 0;
-          for(let i=0; i<testDef.questions.length; i++) {
-              totalScore += parseInt(values[`q${i}`] || '0');
-          }
-
-          const evaluation = testDef.evaluate(totalScore, values);
+          const evaluation = testDef.evaluate(values);
 
           const resultPayload = {
               studentId: st.id,
+              studentName: st.name || values.name,
+              grade: st.grade || values.grade,
+              class: st.class || values.class,
               testName: values.testType,
-              score: totalScore,
+              scaleId: testDef.id,
+              score: evaluation.totalScore,
               suggestion: `结果：${evaluation.level}\n分析建议：${evaluation.tip}`,
+              detailReport: evaluation.detailReport,
+              evaluationLevel: evaluation.level,
+              alertScore: evaluation.alertScore,
+              scores: evaluation.dimensionScores,
+              dimensions: evaluation.dimensionScores,
+              answers: values,
+              rawAnswers: values,
               date: new Date().toISOString()
           };
 
-          await axiosInstance.post('/tests', resultPayload);
+          const res = await axiosInstance.post('/assessments/submit', resultPayload);
+          const savedData = res.data?.result || res.data;
 
-          if (evaluation.alertScore > 0) {
-              if (!st.warningLevel || st.warningLevel > evaluation.alertScore) { 
-                  await axiosInstance.post('/students', { id: st.id, warningLevel: evaluation.alertScore });
-              }
-          }
-
-          message.success(`测评完成！得分: ${totalScore}`);
-          setTestResult({ ...resultPayload, level: evaluation.level, alertScore: evaluation.alertScore });
+          message.success(`测评完成！评估等级: ${evaluation.level}`);
+          setTestResult({ 
+            ...resultPayload,
+            id: savedData?.id,
+            studentName: st.name || values.name, 
+            grade: st.grade || values.grade, 
+            class: st.class || values.class, 
+            level: evaluation.level, 
+            alertScore: evaluation.alertScore,
+            detailReport: evaluation.detailReport,
+            dimensionScores: evaluation.dimensionScores
+          });
           setOnlineTestVisible(false);
           testForm.resetFields();
           loadData();
-      } catch(err) {
-          message.error('测评提交失败');
+      } catch(err: any) {
+          console.error('测评提交失败:', err);
+          const msg = err.response?.data?.message || err.response?.data?.error || err.message || '测评提交失败';
+          message.error(`测评提交失败: ${msg}`);
       }
+  };
+
+  const handleOpenStudentAssessment = (scaleIdName = 'scl-90') => {
+    window.open(`/assessment/fill/${scaleIdName}`, '_blank');
+  };
+
+  const handleCopyStudentLink = (scaleIdName = 'scl-90') => {
+    const url = `${window.location.origin}/assessment/fill/${scaleIdName}`;
+    navigator.clipboard.writeText(url).then(() => {
+      message.success(`已复制学生答题专属链接：${url}`);
+    }).catch(() => {
+      message.info(`学生答题链接：${url}`);
+    });
   };
 
   return (
     <div className="p-6">
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-4 mb-6">
         <div>
-           <h2 className="text-2xl font-semibold">心理测评库</h2>
-           <p className="text-gray-500 mt-1">管理学生心理档案，支持录入或在线测评</p>
+           <div className="flex items-center gap-3">
+              <h2 className="text-2xl font-bold text-slate-800">心理测评库与量表中心</h2>
+              <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold rounded-full">
+                7套国家标准量表
+              </span>
+           </div>
+           <p className="text-gray-500 mt-1 text-xs sm:text-sm">
+             支持“学生纯净沉浸式答题通道”、教师在线测评、纸质成绩快速录入，自动化归档入学生一生一策。
+           </p>
         </div>
-        {user?.role !== 'head_teacher' && (
-           <Space>
-              <Button onClick={() => setOnlineTestVisible(true)} size="large" className="bg-blue-50 text-blue-600 border-blue-200 hover:bg-blue-100" icon={<FileTextOutlined />}>在线进行测评表单</Button>
-              <Button onClick={() => setCreateModalVisible(true)} type="primary" size="large" icon={<UploadOutlined />}>直接录入成绩</Button>
-           </Space>
-        )}
+        <Space wrap>
+           <Button 
+              type="primary" 
+              onClick={() => handleOpenStudentAssessment('scl-90')} 
+              size="large" 
+              className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 font-bold border-none shadow-md"
+              icon={<Sparkles className="w-4 h-4 inline-block mr-1" />}
+           >
+              进入学生沉浸式答题模式
+           </Button>
+           <Button 
+              onClick={() => handleCopyStudentLink('scl-90')} 
+              size="large" 
+              className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+              icon={<ShareAltOutlined />}
+           >
+              复制学生作答链接
+           </Button>
+           {user?.role !== 'head_teacher' && (
+              <>
+                 <Button onClick={() => setOnlineTestVisible(true)} size="large" className="bg-blue-50 text-blue-600 border-blue-200 hover:bg-blue-100" icon={<FileTextOutlined />}>教师协助在线测评</Button>
+                 <Button onClick={() => setCreateModalVisible(true)} size="large" icon={<UploadOutlined />}>直接录入成绩</Button>
+              </>
+           )}
+        </Space>
       </div>
       <div className="bg-white overflow-hidden p-2 rounded shadow-sm border border-gray-100">
         <Table dataSource={tests} columns={columns} rowKey="id" loading={loading} />
@@ -1656,10 +2550,10 @@ function PsychologicalTests() {
       <Modal open={createModalVisible} onCancel={() => setCreateModalVisible(false)} title="快速录入纸质/第三方测评成绩" footer={null} forceRender>
         <Form layout="vertical" onFinish={handleCreate}>
            <div className="grid grid-cols-2 gap-4">
-               <Form.Item name="name" label="学生姓名" rules={[{required: true}]}><Input placeholder="输入学生姓名"/></Form.Item>
-               <Form.Item name="class" label="班级 (如:2301班)" rules={[{required: true}]}><Input placeholder="如: 2301班"/></Form.Item>
-               <Form.Item name="grade" label="年级 (如果未匹配到新建使用)"><Input placeholder="如: 23级"/></Form.Item>
-               <Form.Item name="testName" label="测评表单 (如: SAS, SCL-90)" rules={[{required: true}]}><Input placeholder="例如: SCL-90"/></Form.Item>
+               <Form.Item name="name" label="学生姓名" rules={[{required: true, message: '请输入学生姓名'}]}><Input placeholder="输入学生姓名"/></Form.Item>
+               <Form.Item name="class" label="班级 (如:2601班)" rules={[{required: true, message: '请输入班级'}]}><Input placeholder="如: 2601班"/></Form.Item>
+               <Form.Item name="grade" label="年级 (如:26级)" rules={[{required: true, message: '请输入年级'}]}><Input placeholder="如: 26级"/></Form.Item>
+               <Form.Item name="testName" label="测评表单 (如: SAS, SCL-90)" rules={[{required: true, message: '请输入测评名称'}]}><Input placeholder="例如: SCL-90"/></Form.Item>
            </div>
            
            <Form.Item name="score" label="量表得分" rules={[{required: true}]}><Input type="number" step="0.1"/></Form.Item>
@@ -1672,24 +2566,32 @@ function PsychologicalTests() {
 
       {/* Online Test Modal */}
       {/* Online Test Result Modal */}
-      <Modal open={!!testResult} onCancel={() => setTestResult(null)} title="测评结果与分析" footer={<Button type="primary" onClick={() => setTestResult(null)}>关闭</Button>}>
+      <Modal 
+        open={!!testResult} 
+        onCancel={() => setTestResult(null)} 
+        title="测评结果与 AI 解读分析" 
+        width={780} 
+        footer={<Button type="primary" onClick={() => setTestResult(null)}>关闭</Button>}
+      >
         {testResult && (
            <div className="space-y-4">
-              <div className="flex items-center space-x-3">
-                 <span className="text-gray-500">测试量表：</span>
-                 <span className="font-bold">{testResult.testName}</span>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
+                 <div><span className="text-gray-500">学生姓名：</span><span className="font-bold">{testResult.studentName || testResult.student?.name}</span></div>
+                 <div><span className="text-gray-500">测试量表：</span><span className="font-bold">{testResult.testName}</span></div>
+                 <div><span className="text-gray-500">测试总分：</span><span className="font-mono font-bold text-blue-600">{testResult.score}分</span></div>
               </div>
-              <div className="flex items-center space-x-3">
-                 <span className="text-gray-500">测试总分：</span>
-                 <span className="text-2xl font-mono text-blue-600 font-bold">{testResult.score}</span>
-              </div>
-              <div className="flex items-center space-x-3">
-                 <span className="text-gray-500">风险结果：</span>
-                 <Tag color={testResult.alertScore === 1 ? 'red' : testResult.alertScore ? 'orange' : 'green'}>{testResult.level}</Tag>
-              </div>
-              <div className="bg-gray-50 p-4 border rounded-lg text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">
+              <div className="bg-gray-50 p-3 border rounded-xl text-xs text-gray-700 leading-relaxed whitespace-pre-wrap">
+                 <div className="font-bold text-gray-500 mb-1">原始数据与结论:</div>
                  {testResult.suggestion}
               </div>
+
+              {/* AI Psychological Assessment Interpretation Card */}
+              <AIInterpretationCard 
+                key={`${testResult.studentId || testResult.student?.id}:${testResult.id}`}
+                studentId={testResult.studentId || testResult.student?.id}
+                testResultId={testResult.id}
+                scaleData={testResult} 
+              />
            </div>
         )}
       </Modal>
@@ -1754,59 +2656,235 @@ function HighRiskTracking() {
   const [loading, setLoading] = useState(true);
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [studentsList, setStudentsList] = useState<any[]>([]);
+  const [selectedStudentForDrawer, setSelectedStudentForDrawer] = useState<any | null>(null);
+  const [drawerVisible, setDrawerVisible] = useState(false);
+  const [previewAttachmentUrl, setPreviewAttachmentUrl] = useState<string | null>(null);
+  const [previewImageError, setPreviewImageError] = useState(false);
+  const [prefilledStudent, setPrefilledStudent] = useState<any | null>(null);
+
+  // Search and Filter states
+  const [searchName, setSearchName] = useState('');
+  const [searchNumber, setSearchNumber] = useState('');
+  const [filterGrade, setFilterGrade] = useState<string>('ALL');
+  const [searchClass, setSearchClass] = useState('');
+  const [filterRisk, setFilterRisk] = useState<string>('ALL');
+
   const [form] = Form.useForm();
 
   const loadData = () => {
+    setLoading(true);
     axiosInstance.get('/trackings').then(res => {
-      setTrackings(Array.isArray(res.data) ? res.data : []);
+      const data = Array.isArray(res.data) ? res.data : [];
+      setTrackings(data);
       setLoading(false);
-    });
+      // Update selected drawer student if currently open
+      if (selectedStudentForDrawer) {
+        const studentId = selectedStudentForDrawer.studentId;
+        const studentName = selectedStudentForDrawer.name;
+        const studentClass = selectedStudentForDrawer.class;
+        const matchingTracks = data.filter((t: any) => 
+          (studentId && t.studentId === studentId) || 
+          (t.student?.name === studentName && t.student?.class === studentClass) ||
+          (t.name === studentName && t.class === studentClass)
+        );
+        setSelectedStudentForDrawer((prev: any) => prev ? { ...prev, records: matchingTracks } : null);
+      }
+    }).catch(() => setLoading(false));
   };
 
   useEffect(() => {
     loadData();
     axiosInstance.get('/students').then(res => {
-        setStudentsList(Array.isArray(res.data) ? res.data : []);
+      setStudentsList(Array.isArray(res.data) ? res.data : []);
     });
   }, []);
 
-  const columns = [
-    { title: '学生', dataIndex: ['student', 'name'], key: 'studentName' },
-    { title: '年级', dataIndex: ['student', 'grade'], key: 'grade' },
-    { title: '班级', dataIndex: ['student', 'class'], key: 'class' },
-    { title: '跟踪类型', dataIndex: 'type', key: 'type', render: (v: string) => <Tag color="blue">{v}</Tag> },
-    { title: '描述情况', dataIndex: 'description', key: 'description' },
-    { title: '资料上传', dataIndex: 'attachments', key: 'attachments', render: (v: string) => v && !v.includes('data:image') ? <a href={v} target="_blank" rel="noreferrer">查看附件</a> : (v ? <a href={v} target="_blank" rel="noreferrer" className="text-blue-500 underline truncate max-w-[100px] inline-block">查看看图</a> : '无') },
-    { title: '日期', dataIndex: 'date', key: 'date', render: (d: string) => new Date(d).toLocaleDateString() },
-  ];
+  const isImageAttachment = (url?: string | null) => {
+    if (!url) return false;
+    const str = String(url).trim();
+    if (str.startsWith('data:image/') || str.includes('data:image')) return true;
+    if (str.includes('/uploads/')) return true;
+    if (/\.(jpeg|jpg|gif|png|webp|svg|bmp|ico|heic)(\?.*)?$/i.test(str)) return true;
+    return false;
+  };
+
+  // Group raw tracking records by student (Tier 1 Overview)
+  const groupedStudents = React.useMemo(() => {
+    const map = new Map<string, any>();
+
+    trackings.forEach(track => {
+      const sId = track.studentId;
+      const key = sId ? `id_${sId}` : `name_${track.student?.name || track.name}_${track.student?.class || track.class}`;
+      
+      if (!map.has(key)) {
+        const matchedStudent = studentsList.find(s => 
+          (sId && s.id === sId) || 
+          (s.name === (track.student?.name || track.name) && s.class === (track.student?.class || track.class))
+        ) || {};
+
+        map.set(key, {
+          key,
+          studentId: sId || matchedStudent.id || null,
+          name: track.student?.name || track.name || matchedStudent.name || '未知学生',
+          studentNumber: matchedStudent.studentNumber || (track.student as any)?.studentNumber || '-',
+          grade: track.student?.grade || track.grade || matchedStudent.grade || '-',
+          class: track.student?.class || track.class || matchedStudent.class || '-',
+          campus: matchedStudent.campus || '-',
+          gender: matchedStudent.gender || '-',
+          warningLevel: matchedStudent.warningLevel !== undefined ? matchedStudent.warningLevel : (track.riskLevel?.includes('高危') || track.riskLevel?.includes('一级') ? 1 : track.riskLevel?.includes('中度') || track.riskLevel?.includes('二级') ? 2 : 0),
+          avatar: matchedStudent.avatar || matchedStudent.photoUrl || null,
+          records: []
+        });
+      }
+
+      map.get(key).records.push(track);
+    });
+
+    // Sort records descending by date for each student
+    const list = Array.from(map.values()).map(item => {
+      const sorted = [...item.records].sort((a, b) => {
+        const timeA = new Date(a.date || a.createdAt || 0).getTime();
+        const timeB = new Date(b.date || b.createdAt || 0).getTime();
+        return timeB - timeA;
+      });
+
+      const latest = sorted[0] || {};
+      return {
+        ...item,
+        records: sorted,
+        latestRecord: latest,
+        latestDate: latest.date || latest.createdAt || null,
+        latestType: latest.type || '常规追踪',
+        trackingCount: sorted.length
+      };
+    });
+
+    // Sort overview by latest tracking date descending
+    return list.sort((a, b) => {
+      const timeA = new Date(a.latestDate || 0).getTime();
+      const timeB = new Date(b.latestDate || 0).getTime();
+      return timeB - timeA;
+    });
+  }, [trackings, studentsList]);
+
+  // Filtered students for Tier 1
+  const filteredStudents = React.useMemo(() => {
+    return groupedStudents.filter(item => {
+      if (searchName.trim() && !item.name.toLowerCase().includes(searchName.trim().toLowerCase())) {
+        return false;
+      }
+      if (searchNumber.trim() && item.studentNumber !== '-' && !item.studentNumber.toLowerCase().includes(searchNumber.trim().toLowerCase())) {
+        return false;
+      }
+      if (filterGrade !== 'ALL' && !item.grade.includes(filterGrade)) {
+        return false;
+      }
+      if (searchClass.trim() && !item.class.toLowerCase().includes(searchClass.trim().toLowerCase())) {
+        return false;
+      }
+      if (filterRisk !== 'ALL') {
+        if (filterRisk === '1' && item.warningLevel !== 1) return false;
+        if (filterRisk === '2' && item.warningLevel !== 2) return false;
+        if (filterRisk === '3' && item.warningLevel !== 3) return false;
+        if (filterRisk === '0' && item.warningLevel !== 0) return false;
+      }
+      return true;
+    });
+  }, [groupedStudents, searchName, searchNumber, filterGrade, searchClass, filterRisk]);
+
+  // Distinct grades for filter
+  const distinctGrades = React.useMemo(() => {
+    const grades = new Set<string>();
+    groupedStudents.forEach(s => {
+      if (s.grade && s.grade !== '-') grades.add(s.grade);
+    });
+    return Array.from(grades);
+  }, [groupedStudents]);
+
+  const renderRiskTag = (warningLevel: number, fallbackRiskLevel?: string, latestType?: string) => {
+    if (warningLevel === 1) {
+      return <Tag color="error" className="font-bold border-red-500/30 px-2.5 py-0.5 rounded-full text-xs">🔴 一级预警 / 高危</Tag>;
+    }
+    if (warningLevel === 2) {
+      return <Tag color="warning" className="font-bold border-orange-500/30 px-2.5 py-0.5 rounded-full text-xs">🟠 二级关注 / 中度</Tag>;
+    }
+    if (warningLevel === 3) {
+      return <Tag color="gold" className="font-bold border-yellow-500/30 px-2.5 py-0.5 rounded-full text-xs">🟡 三级预警 / 关注</Tag>;
+    }
+    if (warningLevel === 4) {
+      return <Tag color="blue" className="font-bold border-blue-500/30 px-2.5 py-0.5 rounded-full text-xs">🔵 四级常态</Tag>;
+    }
+    if (fallbackRiskLevel) {
+      const isHigh = fallbackRiskLevel.includes('高危') || fallbackRiskLevel.includes('三级') || fallbackRiskLevel.includes('一级') || fallbackRiskLevel.includes('协议');
+      const isMed = fallbackRiskLevel.includes('中度') || fallbackRiskLevel.includes('二级') || fallbackRiskLevel.includes('家访');
+      return (
+        <Tag color={isHigh ? 'error' : isMed ? 'warning' : 'default'} className="font-bold px-2.5 py-0.5 rounded-full text-xs">
+          {isHigh ? '🔴 ' : isMed ? '🟠 ' : '⚪ '}{fallbackRiskLevel}
+        </Tag>
+      );
+    }
+    if (latestType?.includes('协议')) {
+      return <Tag color="error" className="font-bold px-2.5 py-0.5 rounded-full text-xs">🔴 安全协议</Tag>;
+    }
+    if (latestType?.includes('家访')) {
+      return <Tag color="warning" className="font-bold px-2.5 py-0.5 rounded-full text-xs">🟠 家访重点</Tag>;
+    }
+    return <Tag color="default" className="text-slate-400 border-slate-700 px-2.5 py-0.5 rounded-full text-xs">⚪ 常态追踪</Tag>;
+  };
+
+  const handleOpenDrawer = (studentItem: any) => {
+    setSelectedStudentForDrawer(studentItem);
+    setDrawerVisible(true);
+  };
+
+  const handleOpenCreateModal = (studentItem?: any) => {
+    form.resetFields();
+    if (studentItem) {
+      setPrefilledStudent(studentItem);
+      form.setFieldsValue({
+        name: studentItem.name,
+        class: studentItem.class,
+        grade: studentItem.grade !== '-' ? studentItem.grade : undefined,
+        date: dayjs().format('YYYY-MM-DD'),
+        type: '家访记录'
+      });
+    } else {
+      setPrefilledStudent(null);
+      form.setFieldsValue({
+        date: dayjs().format('YYYY-MM-DD'),
+        type: '家访记录'
+      });
+    }
+    setCreateModalVisible(true);
+  };
 
   const handleCreate = async (values: any) => {
     try {
       let st = studentsList.find(s => s.name === values.name && s.class === values.class);
       if (!st) {
-          const res = await axiosInstance.post('/students', { name: values.name, class: values.class, grade: values.grade || '未知年级' });
-          st = res.data;
+        const res = await axiosInstance.post('/students', { name: values.name, class: values.class, grade: values.grade || '未知年级' });
+        st = res.data;
       }
       
       let attachmentsUrl = values.attachments;
       
       if (!attachmentsUrl && values.fileUpload && values.fileUpload[0]?.originFileObj) {
-         // Fallback if not uploaded via customRequest
-         const file = values.fileUpload[0].originFileObj;
-         const base64 = await new Promise((resolve) => {
-           const reader = new FileReader();
-           reader.onload = () => resolve(reader.result);
-           reader.readAsDataURL(file);
-         });
-         attachmentsUrl = base64;
+        const file = values.fileUpload[0].originFileObj;
+        const base64 = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.readAsDataURL(file);
+        });
+        attachmentsUrl = base64;
       } else if (!attachmentsUrl && (!values.fileUpload || values.fileUpload.length === 0)) {
-         message.error('请上传必填附件');
-         return;
+        message.error('请上传必填附件凭证');
+        return;
       }
       
       values.attachments = attachmentsUrl;
-      if (values.date) values.date = new Date(values.date).toISOString();
+      if (values.date) values.date = typeof values.date === 'string' ? values.date.split('T')[0] : dayjs(values.date).format('YYYY-MM-DD');
       values.uploaderId = getAuthData().user?.id || 1;
+      values.recorder = getAuthData().user?.name || getAuthData().user?.username || '专职心理教师';
       
       const payload = { ...values, studentId: st.id };
       delete payload.name;
@@ -1815,7 +2893,7 @@ function HighRiskTracking() {
       delete payload.fileUpload;
       
       await axiosInstance.post('/trackings', payload);
-      message.success('跟踪记录添加成功');
+      message.success('高危跟踪 / 家访记录添加成功');
       setCreateModalVisible(false);
       form.resetFields();
       loadData();
@@ -1829,52 +2907,668 @@ function HighRiskTracking() {
     const formData = new FormData();
     formData.append('file', file);
     try {
-        const res = await axiosInstance.post('/upload', formData);
-        message.success('图片/附件上传成功！');
-        form.setFieldsValue({ attachments: res.data.url });
-        onSuccess("ok");
+      const res = await axiosInstance.post('/upload', formData);
+      message.success('凭证文件上传成功！');
+      form.setFieldsValue({ attachments: res.data.url });
+      onSuccess("ok");
     } catch(err) {
-        message.error('附件上传失败，请检查网络');
-        onError(err);
+      message.error('附件上传失败，请检查网络');
+      onError(err);
     }
   };
 
+  const overviewColumns = [
+    {
+      title: '学生姓名',
+      key: 'studentName',
+      render: (_: any, r: any) => (
+        <div className="flex items-center gap-3 py-1">
+          <Avatar 
+            src={r.avatar ? getFileUrl(r.avatar) : undefined} 
+            icon={<UserOutlined />} 
+            className="bg-indigo-600/30 text-indigo-400 border border-indigo-500/30 shrink-0" 
+            size={36} 
+          />
+          <div>
+            <div className="font-bold text-white text-sm hover:text-[#00E5FF] transition-colors cursor-pointer" onClick={() => handleOpenDrawer(r)}>
+              {r.name}
+            </div>
+            <div className="text-xs text-slate-400 font-mono">
+              {r.studentNumber && r.studentNumber !== '-' ? `学号: ${r.studentNumber}` : '学号未登记'}
+            </div>
+          </div>
+        </div>
+      )
+    },
+    {
+      title: '学号',
+      dataIndex: 'studentNumber',
+      key: 'studentNumber',
+      className: 'font-mono text-xs text-slate-300'
+    },
+    {
+      title: '年级',
+      dataIndex: 'grade',
+      key: 'grade',
+      render: (v: string) => <span className="text-slate-200 text-xs font-medium">{v}</span>
+    },
+    {
+      title: '班级',
+      dataIndex: 'class',
+      key: 'class',
+      render: (v: string) => <span className="text-slate-200 text-xs font-medium">{v}</span>
+    },
+    {
+      title: '当前风险级别',
+      key: 'riskLevel',
+      render: (_: any, r: any) => renderRiskTag(r.warningLevel, r.latestRecord?.riskLevel, r.latestType)
+    },
+    {
+      title: '最近跟踪日期',
+      dataIndex: 'latestDate',
+      key: 'latestDate',
+      render: (d: string) => d ? (
+        <span className="font-mono text-xs text-slate-300">
+          {dayjs(d).format('YYYY/MM/DD')}
+        </span>
+      ) : <span className="text-slate-500 text-xs">-</span>
+    },
+    {
+      title: '历史跟踪次数',
+      dataIndex: 'trackingCount',
+      key: 'trackingCount',
+      align: 'center' as const,
+      render: (count: number) => (
+        <span className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-cyan-500/10 text-[#00E5FF] border border-cyan-500/20">
+          {count} 次
+        </span>
+      )
+    },
+    {
+      title: '最近一次跟踪类型',
+      dataIndex: 'latestType',
+      key: 'latestType',
+      render: (t: string) => (
+        <Tag color="processing" className="bg-slate-800 text-slate-300 border-slate-700 text-xs px-2 py-0.5 rounded-md">
+          {t || '常规追踪'}
+        </Tag>
+      )
+    },
+    {
+      title: '操作',
+      key: 'action',
+      align: 'right' as const,
+      render: (_: any, r: any) => (
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            type="primary"
+            size="small"
+            onClick={() => handleOpenDrawer(r)}
+            className="bg-indigo-600/80 hover:bg-indigo-500 text-white text-xs rounded-lg border-none shadow-sm flex items-center gap-1 font-medium"
+          >
+            <FileTextOutlined /> 查看跟踪档案
+          </Button>
+          <Button
+            size="small"
+            type="default"
+            onClick={() => handleOpenCreateModal(r)}
+            className="bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs rounded-lg border-slate-700"
+          >
+            + 追加记录
+          </Button>
+        </div>
+      )
+    }
+  ];
+
   return (
-    <div className="p-8">
-      <div className="flex justify-between items-center mb-6">
-        <h2 className="text-2xl font-bold text-gray-800">高危跟踪 / 家访记录</h2>
-        <Button type="primary" onClick={() => setCreateModalVisible(true)}>添加跟踪记录</Button>
+    <div className="p-6 md:p-8 space-y-6 max-w-[1600px] mx-auto">
+      {/* Header Banner */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-900/60 p-6 rounded-2xl border border-white/10 backdrop-blur-md">
+        <div>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-rose-500 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-rose-500/20">
+              <ShieldAlert size={20} />
+            </div>
+            <div>
+              <h2 className="text-xl md:text-2xl font-bold text-white tracking-wide flex items-center gap-2">
+                高危跟踪 / 家访记录
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                专职心理教师与班主任联合跟踪管理中心 · 穿透式学生全周期家访与高危干预档案
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3 w-full sm:w-auto">
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => handleOpenCreateModal()}
+            className="bg-gradient-to-r from-rose-600 to-indigo-600 hover:from-rose-500 hover:to-indigo-500 text-white font-bold h-10 px-5 rounded-xl border-none shadow-lg shadow-rose-600/20 active:scale-95 transition-all flex items-center gap-1.5"
+          >
+            添加跟踪记录
+          </Button>
+        </div>
       </div>
 
-      <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-100">
-        <Table columns={columns} dataSource={trackings} rowKey="id" loading={loading} />
+      {/* Tier 1: Search & Filter Toolbar */}
+      <div className="bg-slate-900/40 p-5 rounded-2xl border border-white/5 space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+          <div>
+            <label className="block text-[11px] font-medium text-slate-400 mb-1.5">学生姓名</label>
+            <Input
+              placeholder="按姓名搜索..."
+              prefix={<SearchOutlined className="text-slate-500" />}
+              value={searchName}
+              onChange={e => setSearchName(e.target.value)}
+              allowClear
+              className="bg-slate-950/60 border-slate-700 text-white rounded-xl placeholder-slate-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-400 mb-1.5">学号</label>
+            <Input
+              placeholder="按学号检索..."
+              value={searchNumber}
+              onChange={e => setSearchNumber(e.target.value)}
+              allowClear
+              className="bg-slate-950/60 border-slate-700 text-white rounded-xl placeholder-slate-500 font-mono"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-400 mb-1.5">年级筛选</label>
+            <Select
+              value={filterGrade}
+              onChange={setFilterGrade}
+              className="w-full"
+              popupClassName="bg-slate-900 border border-slate-700 text-slate-200"
+            >
+              <Option value="ALL">全部年级</Option>
+              {distinctGrades.map(g => (
+                <Option key={g} value={g}>{g}</Option>
+              ))}
+            </Select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-400 mb-1.5">班级</label>
+            <Input
+              placeholder="如: 2301班"
+              value={searchClass}
+              onChange={e => setSearchClass(e.target.value)}
+              allowClear
+              className="bg-slate-950/60 border-slate-700 text-white rounded-xl placeholder-slate-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-slate-400 mb-1.5">风险级别</label>
+            <Select
+              value={filterRisk}
+              onChange={setFilterRisk}
+              className="w-full"
+              popupClassName="bg-slate-900 border border-slate-700 text-slate-200"
+            >
+              <Option value="ALL">全部风险级别</Option>
+              <Option value="1">🔴 一级预警 (高危)</Option>
+              <Option value="2">🟠 二级关注 (中度)</Option>
+              <Option value="3">🟡 三级预警 (关注)</Option>
+              <Option value="0">⚪ 常规跟进 (正常)</Option>
+            </Select>
+          </div>
+        </div>
+
+        {/* Status Indicators & Summary */}
+        <div className="flex flex-wrap items-center justify-between text-xs text-slate-400 pt-2 border-t border-white/5 gap-2">
+          <div className="flex items-center gap-4">
+            <span>跟踪学生总数: <strong className="text-white font-mono">{groupedStudents.length}</strong> 人</span>
+            <span>筛选结果: <strong className="text-[#00E5FF] font-mono">{filteredStudents.length}</strong> 人</span>
+            <span>累计跟踪与家访总记录: <strong className="text-indigo-400 font-mono">{trackings.length}</strong> 条</span>
+          </div>
+
+          {(searchName || searchNumber || filterGrade !== 'ALL' || searchClass || filterRisk !== 'ALL') && (
+            <Button
+              size="small"
+              type="text"
+              onClick={() => {
+                setSearchName('');
+                setSearchNumber('');
+                setFilterGrade('ALL');
+                setSearchClass('');
+                setFilterRisk('ALL');
+              }}
+              className="text-slate-400 hover:text-white p-0 text-xs"
+            >
+              清空筛选条件
+            </Button>
+          )}
+        </div>
       </div>
 
-      <Modal title="添加高危跟踪记录" open={createModalVisible} onCancel={() => setCreateModalVisible(false)} footer={null} forceRender>
-        <Form form={form} layout="vertical" onFinish={handleCreate}>
-           <div className="grid grid-cols-2 gap-4">
-               <Form.Item name="name" label="学生姓名" rules={[{required: true}]}><Input placeholder="输入学生姓名"/></Form.Item>
-               <Form.Item name="class" label="班级 (如:2301班)" rules={[{required: true}]}><Input placeholder="如: 2301班"/></Form.Item>
-               <Form.Item name="grade" label="年级 (如果未匹配到新建使用)"><Input placeholder="如: 23级"/></Form.Item>
-               <Form.Item name="date" label="记录日期" rules={[{required: true}]}><Input type="date" /></Form.Item>
-           </div>
-           
-           <Form.Item name="type" label="跟踪类型(如：家访、安全协议)" rules={[{required: true}]}><Input/></Form.Item>
-           <Form.Item name="description" label="详细描述" rules={[{required: true}]}><Input.TextArea/></Form.Item>
-           <Form.Item name="attachments" hidden><Input /></Form.Item>
-           <Form.Item label="附件上传 (图片/协议)" name="fileUpload" valuePropName="fileList" getValueFromEvent={(e) => Array.isArray(e) ? e : e?.fileList} rules={[{required:true, message: '必须上传凭证'}]}>
-             <Upload.Dragger customRequest={customUpload} maxCount={1} listType="picture" className="bg-gray-50 border-dashed border-gray-300 hover:border-indigo-500 hover:bg-indigo-50 transition-all rounded-xl p-4">
-                 <p className="ant-upload-drag-icon text-center">
-                     <InboxOutlined className="text-4xl text-indigo-500" />
-                 </p>
-                 <p className="ant-upload-text text-gray-700 font-medium mt-2 text-center">点击或将文件拖拽到此区域进行上传</p>
-                 <p className="ant-upload-hint text-gray-400 text-sm mt-1 text-center">支持单次上传图片或文件文档凭证</p>
-             </Upload.Dragger>
-           </Form.Item>
-           <Form.Item>
-             <Button type="primary" htmlType="submit" className="w-full">保存记录</Button>
-           </Form.Item>
+      {/* Tier 1 Table */}
+      <div className="bg-slate-900/40 rounded-2xl border border-white/5 overflow-hidden shadow-xl">
+        <Table
+          columns={overviewColumns}
+          dataSource={filteredStudents}
+          rowKey="key"
+          loading={loading}
+          pagination={{
+            pageSize: 10,
+            showSizeChanger: true,
+            pageSizeOptions: ['10', '20', '50'],
+            showTotal: (total) => `共 ${total} 位跟踪学生`
+          }}
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={<span className="text-slate-400 text-sm">暂无符合条件的跟踪学生记录</span>}
+              />
+            )
+          }}
+          className="ant-table-dark-custom"
+        />
+      </div>
+
+      {/* Tier 2: Individual Student Tracking Timeline Drawer */}
+      <Drawer
+        title={
+          selectedStudentForDrawer ? (
+            <div className="flex items-center justify-between w-full pr-6">
+              <div className="flex items-center gap-3">
+                <Avatar 
+                  src={selectedStudentForDrawer.avatar ? getFileUrl(selectedStudentForDrawer.avatar) : undefined} 
+                  icon={<UserOutlined />} 
+                  className="bg-indigo-600/40 text-indigo-300 border border-indigo-500/30"
+                  size={42} 
+                />
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-lg font-bold text-white">{selectedStudentForDrawer.name}</span>
+                    {selectedStudentForDrawer.gender && selectedStudentForDrawer.gender !== '-' && (
+                      <span className="text-xs text-slate-400 bg-slate-800 px-2 py-0.5 rounded-full">
+                        {selectedStudentForDrawer.gender}
+                      </span>
+                    )}
+                    {renderRiskTag(selectedStudentForDrawer.warningLevel)}
+                  </div>
+                  <div className="text-xs text-slate-400 font-mono mt-0.5">
+                    {selectedStudentForDrawer.grade} {selectedStudentForDrawer.class} · 学号: {selectedStudentForDrawer.studentNumber || '未登记'} · 校区: {selectedStudentForDrawer.campus || '本部'}
+                  </div>
+                </div>
+              </div>
+              <Button
+                type="primary"
+                size="small"
+                icon={<PlusOutlined />}
+                onClick={() => handleOpenCreateModal(selectedStudentForDrawer)}
+                className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold"
+              >
+                追加记录
+              </Button>
+            </div>
+          ) : '学生跟踪档案'
+        }
+        placement="right"
+        width={720}
+        onClose={() => {
+          setDrawerVisible(false);
+          setSelectedStudentForDrawer(null);
+        }}
+        open={drawerVisible}
+        className="bg-slate-950 text-slate-100"
+        bodyStyle={{ backgroundColor: '#0B132B', padding: '24px' }}
+        headerStyle={{ backgroundColor: '#0f172a', borderBottom: '1px solid rgba(255,255,255,0.08)' }}
+      >
+        {selectedStudentForDrawer && (
+          <div className="space-y-6">
+            {/* Student Summary Stats Cards */}
+            <div className="grid grid-cols-3 gap-3">
+              <div className="bg-slate-900/80 p-3.5 rounded-xl border border-white/5 text-center">
+                <div className="text-xs text-slate-400">累计跟踪次数</div>
+                <div className="text-xl font-bold font-mono text-[#00E5FF] mt-1">
+                  {selectedStudentForDrawer.records?.length || 0} <span className="text-xs font-normal text-slate-400">次</span>
+                </div>
+              </div>
+
+              <div className="bg-slate-900/80 p-3.5 rounded-xl border border-white/5 text-center">
+                <div className="text-xs text-slate-400">最近跟进日期</div>
+                <div className="text-sm font-bold font-mono text-slate-200 mt-1.5">
+                  {selectedStudentForDrawer.latestDate ? dayjs(selectedStudentForDrawer.latestDate).format('YYYY-MM-DD') : '暂无'}
+                </div>
+              </div>
+
+              <div className="bg-slate-900/80 p-3.5 rounded-xl border border-white/5 text-center">
+                <div className="text-xs text-slate-400">档案状态</div>
+                <div className="text-xs font-bold text-emerald-400 mt-2 flex items-center justify-center gap-1">
+                  <CheckCircleFilled /> 在册监控中
+                </div>
+              </div>
+            </div>
+
+            {/* Timeline Section */}
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-cyan-400"></span>
+                  跟踪与家访完整时间轴 (共 {selectedStudentForDrawer.records?.length || 0} 条记录)
+                </h3>
+                <span className="text-[11px] text-slate-400">按日期倒序排列（最新在最前）</span>
+              </div>
+
+              {selectedStudentForDrawer.records && selectedStudentForDrawer.records.length > 0 ? (
+                <Timeline
+                  mode="left"
+                  className="tracking-timeline-custom"
+                  items={selectedStudentForDrawer.records.map((rec: any, idx: number) => {
+                    const hasAttachment = Boolean(rec.attachments);
+                    const isImg = hasAttachment && isImageAttachment(rec.attachments);
+                    const isHighRisk = rec.riskLevel?.includes('高危') || rec.riskLevel?.includes('一级') || rec.type?.includes('协议');
+                    const isMedRisk = rec.riskLevel?.includes('中度') || rec.riskLevel?.includes('二级') || rec.type?.includes('家访');
+
+                    return {
+                      color: isHighRisk ? '#EF4444' : isMedRisk ? '#F59E0B' : '#0284C7',
+                      label: (
+                        <div className="text-right pr-2">
+                          <div className="font-mono text-sm font-bold text-white">
+                            {rec.date ? dayjs(rec.date).format('YYYY/MM/DD') : dayjs(rec.createdAt).format('YYYY/MM/DD')}
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            {rec.createdAt ? dayjs(rec.createdAt).format('HH:mm') : ''}
+                          </div>
+                        </div>
+                      ),
+                      children: (
+                        <div className="bg-slate-900/90 rounded-xl p-4 border border-white/10 shadow-md space-y-3 mb-4 hover:border-cyan-500/30 transition-all">
+                          {/* Record Top Bar */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/5 pb-2.5">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <Tag color={isHighRisk ? 'error' : isMedRisk ? 'warning' : 'processing'} className="font-bold px-2 py-0.5 rounded-md text-xs m-0">
+                                {rec.type || '家访记录'}
+                              </Tag>
+
+                              {rec.riskLevel && (
+                                <Tag color={isHighRisk ? 'error' : isMedRisk ? 'warning' : 'default'} className="text-xs px-2 py-0.5 rounded-md m-0">
+                                  {rec.riskLevel}
+                                </Tag>
+                              )}
+
+                              {idx === 0 && (
+                                <span className="bg-cyan-500/20 text-[#00E5FF] text-[10px] px-1.5 py-0.5 rounded font-bold">
+                                  最新
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="text-xs text-slate-400">
+                              记录人: <span className="text-slate-200 font-medium">{rec.recorder || rec.uploader?.name || '心理教师'}</span>
+                            </div>
+                          </div>
+
+                          {/* Record Description */}
+                          <div className="text-xs text-slate-200 leading-relaxed whitespace-pre-wrap bg-slate-950/50 p-3 rounded-lg border border-white/5 font-sans">
+                            {rec.description || rec.content || '无详细描述'}
+                          </div>
+
+                          {/* Plan or Notes if exist */}
+                          {rec.plan && (
+                            <div className="text-xs bg-indigo-950/30 p-2.5 rounded-lg border border-indigo-500/20 text-indigo-300">
+                              <strong className="text-indigo-200">后续方案/跟进措施：</strong> {rec.plan}
+                            </div>
+                          )}
+
+                          {/* Attachment Row */}
+                          <div className="flex items-center justify-between pt-1 text-xs">
+                            <div className="flex items-center gap-2">
+                              {hasAttachment ? (
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPreviewImageError(false);
+                                      setPreviewAttachmentUrl(rec.attachments);
+                                    }}
+                                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#00E5FF] bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <FileTextOutlined /> 📎 有凭证 (点击查看)
+                                  </button>
+
+                                  {isImg && (
+                                    <span className="text-[10px] text-slate-400">包含诊疗单 / 协议照片</span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-500 text-xs italic">无附件凭证</span>
+                              )}
+                            </div>
+
+                            {rec.createdAt && (
+                              <span className="text-[10px] text-slate-500 font-mono">
+                                归档于: {dayjs(rec.createdAt).format('YYYY-MM-DD HH:mm')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    };
+                  })}
+                />
+              ) : (
+                <div className="text-center py-12 bg-slate-900/40 rounded-2xl border border-white/5 text-slate-400 text-sm">
+                  暂无历史跟踪记录
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Drawer>
+
+      {/* Add High Risk Tracking Modal */}
+      <Modal 
+        title={
+          <div className="flex items-center gap-2 text-white">
+            <ShieldAlert size={18} className="text-rose-500" />
+            <span className="font-bold text-base">
+              {prefilledStudent ? `为学生 [${prefilledStudent.name}] 添加跟踪记录` : '添加高危跟踪 / 家访记录'}
+            </span>
+          </div>
+        } 
+        open={createModalVisible} 
+        onCancel={() => {
+          setCreateModalVisible(false);
+          setPrefilledStudent(null);
+        }} 
+        footer={null} 
+        forceRender
+        centered
+        width={620}
+      >
+        <Form form={form} layout="vertical" onFinish={handleCreate} className="mt-4">
+          <div className="grid grid-cols-2 gap-4">
+            <Form.Item name="name" label={<span className="text-slate-300 font-medium">学生姓名</span>} rules={[{required: true, message: '请输入学生姓名'}]}>
+              <Input placeholder="输入学生姓名" disabled={Boolean(prefilledStudent)} className="bg-slate-950 border-slate-700 text-white rounded-xl" />
+            </Form.Item>
+            <Form.Item name="class" label={<span className="text-slate-300 font-medium">班级 (如:2301班)</span>} rules={[{required: true, message: '请输入班级'}]}>
+              <Input placeholder="如: 2301班" disabled={Boolean(prefilledStudent)} className="bg-slate-950 border-slate-700 text-white rounded-xl" />
+            </Form.Item>
+            <Form.Item name="grade" label={<span className="text-slate-300 font-medium">年级</span>}>
+              <Input placeholder="如: 23级" disabled={Boolean(prefilledStudent)} className="bg-slate-950 border-slate-700 text-white rounded-xl" />
+            </Form.Item>
+            <Form.Item name="date" label={<span className="text-slate-300 font-medium">记录日期</span>} rules={[{required: true, message: '请选择记录日期'}]}>
+              <Input type="date" className="bg-slate-950 border-slate-700 text-white rounded-xl" />
+            </Form.Item>
+          </div>
+          
+          <Form.Item name="type" label={<span className="text-slate-300 font-medium">跟踪类型 (如: 家访记录、安全协议签署、日常心理面谈)</span>} rules={[{required: true, message: '请选择或填写跟踪类型'}]}>
+            <AutoComplete
+              options={[
+                { value: '家访记录' },
+                { value: '安全协议签署' },
+                { value: '危机干预跟进' },
+                { value: '日常心理面谈' },
+                { value: '家校联合回访' },
+                { value: '医院复诊结果跟进' },
+              ]}
+              placeholder="请选择或输入跟踪类型"
+              className="w-full"
+            />
+          </Form.Item>
+
+          <Form.Item name="description" label={<span className="text-slate-300 font-medium">详细描述 (家访交谈情况、学生情绪变化、监护人配合度等)</span>} rules={[{required: true, message: '请填写详细描述'}]}>
+            <Input.TextArea rows={4} placeholder="记录本次家访或高危跟踪的具体过程、反馈与评估..." className="bg-slate-950 border-slate-700 text-white rounded-xl" />
+          </Form.Item>
+
+          <Form.Item name="attachments" hidden><Input /></Form.Item>
+          
+          <Form.Item 
+            label={<span className="text-slate-300 font-medium">附件凭证上传 (诊疗单/协议照片/谈话记录)</span>} 
+            name="fileUpload" 
+            valuePropName="fileList" 
+            getValueFromEvent={(e) => Array.isArray(e) ? e : e?.fileList} 
+            rules={[{required: true, message: '必须上传至少一份有效附件凭证'}]}
+          >
+            <Upload.Dragger 
+              customRequest={customUpload} 
+              maxCount={1} 
+              listType="picture" 
+              className="bg-slate-950/60 border-dashed border-slate-700 hover:border-cyan-500 hover:bg-slate-900 transition-all rounded-xl p-4"
+            >
+              <p className="ant-upload-drag-icon text-center">
+                <InboxOutlined className="text-4xl text-[#00E5FF]" />
+              </p>
+              <p className="ant-upload-text text-slate-200 font-medium mt-2 text-center">点击或将文件拖拽到此区域上传</p>
+              <p className="ant-upload-hint text-slate-400 text-xs mt-1 text-center">支持 JPG, PNG, PDF, DOC 等诊断材料与签名协议</p>
+            </Upload.Dragger>
+          </Form.Item>
+
+          <Form.Item className="mb-0 pt-2">
+            <Button type="primary" htmlType="submit" className="w-full h-11 bg-gradient-to-r from-rose-600 to-indigo-600 hover:from-rose-500 hover:to-indigo-500 text-white font-bold rounded-xl border-none shadow-lg shadow-rose-600/20 active:scale-95 transition-all">
+              保存跟踪记录
+            </Button>
+          </Form.Item>
         </Form>
+      </Modal>
+
+      {/* Attachment Preview Modal (No about:blank!) */}
+      <Modal
+        title={
+          <div className="flex items-center gap-2 text-white">
+            <FileTextOutlined className="text-[#00E5FF]" />
+            <span className="font-bold text-base">高危跟踪 / 家访凭证附件查看</span>
+          </div>
+        }
+        open={Boolean(previewAttachmentUrl)}
+        onCancel={() => {
+          setPreviewAttachmentUrl(null);
+          setPreviewImageError(false);
+        }}
+        footer={null}
+        centered
+        width={720}
+        destroyOnClose
+      >
+        <div className="p-4 text-center">
+          {previewAttachmentUrl && isImageAttachment(previewAttachmentUrl) && !previewImageError ? (
+            <div className="space-y-4">
+              <div className="rounded-2xl overflow-hidden border border-white/10 bg-slate-950 flex items-center justify-center p-3 min-h-[300px] max-h-[70vh] shadow-inner">
+                <AntImage
+                  src={getFileUrl(previewAttachmentUrl)}
+                  alt="附件凭证"
+                  className="max-h-[65vh] max-w-full object-contain rounded-xl shadow-lg"
+                  onError={(e: any) => {
+                    console.error('凭证图片加载失败:', e, previewAttachmentUrl);
+                    setPreviewImageError(true);
+                  }}
+                  preview={{
+                    mask: (
+                      <div className="text-xs font-bold flex items-center justify-center gap-1 text-white bg-black/60 px-3 py-1.5 rounded-full cursor-pointer hover:bg-black/80 transition-colors">
+                        🔍 点击全屏无损放大查看
+                      </div>
+                    )
+                  }}
+                />
+              </div>
+              <div className="flex justify-between items-center text-xs text-slate-400 px-2">
+                <span>💡 提示：点击图片上方可全屏缩放、旋转查看原图细节</span>
+                <Button 
+                  size="small" 
+                  type="text" 
+                  className="text-slate-400 hover:text-white"
+                  onClick={() => {
+                    setPreviewAttachmentUrl(null);
+                    setPreviewImageError(false);
+                  }}
+                >
+                  关闭预览
+                </Button>
+              </div>
+            </div>
+          ) : previewImageError ? (
+            <div className="p-8 text-center space-y-4 bg-red-500/10 rounded-2xl border border-red-500/20">
+              <div className="text-red-400 font-bold text-base flex items-center justify-center gap-2">
+                <WarningOutlined /> 凭证加载失败
+              </div>
+              <p className="text-slate-300 text-xs max-w-md mx-auto">
+                图片格式不兼容或资源连接中断。您可以尝试在新窗口直接打开源文件或关闭弹窗。
+              </p>
+              <div className="flex items-center justify-center gap-3 pt-2">
+                <Button
+                  type="default"
+                  onClick={() => {
+                    setPreviewAttachmentUrl(null);
+                    setPreviewImageError(false);
+                  }}
+                  className="rounded-xl"
+                >
+                  关闭
+                </Button>
+                {previewAttachmentUrl && (
+                  <Button
+                    type="primary"
+                    danger
+                    onClick={() => {
+                      if (previewAttachmentUrl.startsWith('data:')) {
+                        const w = window.open('');
+                        if (w) {
+                          w.document.write(`<iframe src="${previewAttachmentUrl}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`);
+                        }
+                      } else {
+                        window.open(getFileUrl(previewAttachmentUrl), '_blank');
+                      }
+                    }}
+                    className="rounded-xl"
+                  >
+                    尝试在新窗口打开 / 下载
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="p-8 text-center space-y-4">
+              <p className="text-slate-300 font-medium">该附件包含文档、协议或外部扩展资料</p>
+              <Button
+                type="primary"
+                onClick={() => {
+                  if (previewAttachmentUrl && previewAttachmentUrl.startsWith('data:')) {
+                    const w = window.open('');
+                    if (w) {
+                      w.document.write(`<iframe src="${previewAttachmentUrl}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`);
+                    }
+                  } else {
+                    window.open(getFileUrl(previewAttachmentUrl || ''), '_blank');
+                  }
+                }}
+                className="px-6 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 text-white rounded-xl font-bold shadow-md hover:from-cyan-400 hover:to-blue-500 active:scale-95 transition-all border-none"
+              >
+                📥 打开 / 下载附件文件
+              </Button>
+            </div>
+          )}
+        </div>
       </Modal>
     </div>
   );
@@ -1888,13 +3582,25 @@ function IncidentUpload() {
   const [studentType, setStudentType] = useState<'existing' | 'new'>('existing');
   const [sopModalVisible, setSopModalVisible] = useState(false);
   const [selectedIncidentForSop, setSelectedIncidentForSop] = useState<any>(null);
+  const [previewAttachmentUrl, setPreviewAttachmentUrl] = useState<string | null>(null);
+  const [previewImageError, setPreviewImageError] = useState(false);
   const [form] = Form.useForm();
 
+  const isImageAttachment = (url?: string | null) => {
+    if (!url) return false;
+    const str = String(url).trim();
+    if (str.startsWith('data:image/') || str.includes('data:image')) return true;
+    if (str.includes('/uploads/')) return true;
+    if (/\.(jpeg|jpg|gif|png|webp|svg|bmp|ico|heic)(\?.*)?$/i.test(str)) return true;
+    return false;
+  };
+
   const loadData = () => {
+    setLoading(true);
     axiosInstance.get('/incidents').then(res => {
       setIncidents(Array.isArray(res.data) ? res.data : []);
       setLoading(false);
-    });
+    }).catch(() => setLoading(false));
   };
 
   const loadStudents = () => {
@@ -1910,8 +3616,8 @@ function IncidentUpload() {
 
   const columns = [
     { title: '学生', dataIndex: ['student', 'name'], key: 'studentName', render: (text: string) => <span className="font-bold text-white">{text || '高危学生'}</span> },
-    { title: '年级', dataIndex: ['student', 'grade'], key: 'grade', render: (text: string) => <Tag color="blue">{text || '高一'}</Tag> },
-    { title: '班级', dataIndex: ['student', 'class'], key: 'class', render: (text: string) => <span className="text-slate-300 font-mono">{text || '2301班'}</span> },
+    { title: '年级', dataIndex: ['student', 'grade'], key: 'grade', render: (text: string) => <Tag color="blue">{text || '26级'}</Tag> },
+    { title: '班级', dataIndex: ['student', 'class'], key: 'class', render: (text: string) => <span className="text-slate-300 font-mono">{text || '2601班'}</span> },
     { title: '事件类型', dataIndex: 'type', key: 'type', render: (t: string) => <Tag color="red" className="font-bold">{t}</Tag> },
     { title: '日期', dataIndex: 'date', key: 'date', render: (d: string) => d ? <span className="text-slate-400 font-mono">{new Date(d).toLocaleDateString()}</span> : '-' },
     { title: '详细说明', dataIndex: 'description', key: 'description', render: (text: string) => <span className="text-slate-300 text-xs">{text}</span> },
@@ -1930,8 +3636,16 @@ function IncidentUpload() {
             <ShieldAlert size={12} /> 进入 SOP 指挥
           </Button>
           {record.attachments && (
-            <Button size="small" type="link" onClick={() => window.open(record.attachments, '_blank')} className="text-[#00E5FF] hover:underline p-0 text-xs">
-              查看凭证 ↗
+            <Button 
+              size="small" 
+              type="link" 
+              onClick={() => {
+                setPreviewImageError(false);
+                setPreviewAttachmentUrl(record.attachments);
+              }} 
+              className="text-[#00E5FF] hover:underline p-0 text-xs flex items-center gap-1 font-medium"
+            >
+              <FileTextOutlined /> 查看凭证
             </Button>
           )}
         </div>
@@ -1962,7 +3676,7 @@ function IncidentUpload() {
         type: values.type,
         description: values.description,
         attachments: values.attachments,
-        date: values.date ? new Date(values.date).toISOString() : new Date().toISOString()
+        date: values.date ? (typeof values.date === 'string' ? values.date.split('T')[0] : dayjs(values.date).format('YYYY-MM-DD')) : dayjs().format('YYYY-MM-DD')
       };
 
       const res = await axiosInstance.post('/incidents', payload);
@@ -1979,7 +3693,7 @@ function IncidentUpload() {
         type: values.type,
         description: values.description,
         studentName: studentType === 'new' ? values.name : (studentsList.find(s=>s.id===studentId)?.name || '危机个案'),
-        class: studentType === 'new' ? values.class : (studentsList.find(s=>s.id===studentId)?.class || '高一班级')
+        class: studentType === 'new' ? values.class : (studentsList.find(s=>s.id===studentId)?.class || '2601班')
       });
       setSopModalVisible(true);
     } catch(e: any) {
@@ -2019,7 +3733,7 @@ function IncidentUpload() {
             type="primary" 
             danger 
             onClick={() => { 
-              setSelectedIncidentForSop(incidents[0] || { studentName: '危机个案', class: '高一(2)班', type: '突发情绪极端失控与自伤风险' }); 
+              setSelectedIncidentForSop(incidents[0] || { studentName: '危机个案', class: '2602班', type: '突发情绪极端失控与自伤风险' }); 
               setSopModalVisible(true); 
             }} 
             className="bg-gradient-to-r from-red-600 to-amber-600 hover:from-red-500 hover:to-amber-500 border-none font-bold text-white rounded-xl h-11 px-5 shadow-[0_0_25px_rgba(255,59,48,0.4)] flex items-center gap-2 transition-transform hover:scale-105 active:scale-95"
@@ -2120,6 +3834,124 @@ function IncidentUpload() {
         incident={selectedIncidentForSop} 
         onClose={() => setSopModalVisible(false)} 
       />
+
+      {/* Evidence / Attachment Preview Modal */}
+      <Modal
+        title={
+          <div className="flex items-center gap-2 text-white">
+            <FileTextOutlined className="text-[#00E5FF]" />
+            <span className="font-bold text-base">危机事件证据与诊疗凭证预览</span>
+          </div>
+        }
+        open={Boolean(previewAttachmentUrl)}
+        onCancel={() => {
+          setPreviewAttachmentUrl(null);
+          setPreviewImageError(false);
+        }}
+        footer={null}
+        centered
+        width={720}
+        destroyOnClose
+      >
+        <div className="p-4 text-center">
+          {previewAttachmentUrl && isImageAttachment(previewAttachmentUrl) && !previewImageError ? (
+            <div className="space-y-4">
+              <div className="rounded-2xl overflow-hidden border border-white/10 bg-slate-950 flex items-center justify-center p-3 min-h-[300px] max-h-[70vh] shadow-inner">
+                <AntImage
+                  src={getFileUrl(previewAttachmentUrl)}
+                  alt="危机凭证照片"
+                  className="max-h-[65vh] max-w-full object-contain rounded-xl shadow-lg"
+                  onError={(e: any) => {
+                    console.error('危机凭证图片加载失败:', e, previewAttachmentUrl);
+                    setPreviewImageError(true);
+                  }}
+                  preview={{
+                    mask: (
+                      <div className="text-xs font-bold flex items-center justify-center gap-1 text-white bg-black/60 px-3 py-1.5 rounded-full cursor-pointer hover:bg-black/80 transition-colors">
+                        🔍 点击全屏无损放大查看
+                      </div>
+                    )
+                  }}
+                />
+              </div>
+              <div className="flex justify-between items-center text-xs text-slate-400 px-2">
+                <span>💡 提示：点击图片上方可全屏缩放、旋转查看原图细节</span>
+                <Button 
+                  size="small" 
+                  type="text" 
+                  className="text-slate-400 hover:text-white"
+                  onClick={() => {
+                    setPreviewAttachmentUrl(null);
+                    setPreviewImageError(false);
+                  }}
+                >
+                  关闭预览
+                </Button>
+              </div>
+            </div>
+          ) : previewImageError ? (
+            <div className="p-8 text-center space-y-4 bg-red-500/10 rounded-2xl border border-red-500/20">
+              <div className="text-red-400 font-bold text-base flex items-center justify-center gap-2">
+                <WarningOutlined /> 凭证加载失败
+              </div>
+              <p className="text-slate-300 text-xs max-w-md mx-auto">
+                图片格式不兼容或资源连接中断。您可以尝试在新窗口直接打开源文件或关闭弹窗。
+              </p>
+              <div className="flex items-center justify-center gap-3 pt-2">
+                <Button
+                  type="default"
+                  onClick={() => {
+                    setPreviewAttachmentUrl(null);
+                    setPreviewImageError(false);
+                  }}
+                  className="rounded-xl"
+                >
+                  关闭
+                </Button>
+                {previewAttachmentUrl && (
+                  <Button
+                    type="primary"
+                    danger
+                    onClick={() => {
+                      if (previewAttachmentUrl.startsWith('data:')) {
+                        const w = window.open('');
+                        if (w) {
+                          w.document.write(`<iframe src="${previewAttachmentUrl}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`);
+                        }
+                      } else {
+                        window.open(getFileUrl(previewAttachmentUrl), '_blank');
+                      }
+                    }}
+                    className="rounded-xl"
+                  >
+                    尝试在新窗口打开 / 下载
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="p-8 text-center space-y-4">
+              <p className="text-slate-300 font-medium">该附件包含文档、协议或外部扩展资料</p>
+              <Button
+                type="primary"
+                onClick={() => {
+                  if (previewAttachmentUrl && previewAttachmentUrl.startsWith('data:')) {
+                    const w = window.open('');
+                    if (w) {
+                      w.document.write(`<iframe src="${previewAttachmentUrl}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`);
+                    }
+                  } else {
+                    window.open(getFileUrl(previewAttachmentUrl || ''), '_blank');
+                  }
+                }}
+                className="px-6 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 text-white rounded-xl font-bold shadow-md hover:from-cyan-400 hover:to-blue-500 active:scale-95 transition-all border-none"
+              >
+                📥 打开 / 下载附件文件
+              </Button>
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -2267,24 +4099,29 @@ function SchoolStructure() {
   const handleSelectedStudentTransfer = async (values: any) => {
       if (selectedStudentIds.length === 0) return message.warning('请先选择学生');
       try {
-          let success = 0;
-          for (const id of selectedStudentIds) {
-             await axiosInstance.post('/students', { id, grade: values.targetGrade, class: values.targetClass });
-             success++;
-          }
-          message.success(`成功为 ${success} 名学生调班`);
+          const payloadList = selectedStudentIds.map((id: number) => ({
+             id,
+             toGrade: values.targetGrade,
+             toClass: values.targetClass,
+             reason: '组织架构与班级微调'
+          }));
+          const res = await axiosInstance.post('/students/batch-transfer', {
+             studentsList: payloadList,
+             reason: '组织架构与班级微调'
+          });
+          message.success(`成功为 ${res.data.count || selectedStudentIds.length} 名学生调班`);
           setBatchTransferVisible(false);
           if (selectedGrade && selectedClass) {
              loadStudentsForClass(selectedGrade.grade, selectedClass.name);
           }
           loadData();
-      } catch(e) {
-          message.error('调班出现部分失败');
+      } catch(e: any) {
+          message.error(e?.response?.data?.error || '调班出现部分失败');
       }
   };
 
   // Campus Data Filtering
-  const campusStructure = structure.filter((s: any) => (s.campus || (s.grade?.includes('高复') ? '高复' : '普高')) === activeCampus);
+  const campusStructure = structure.filter((s: any) => (s.campus || getDefaultCampusForGrade(s.grade)) === activeCampus);
   
   // Campus Stats
   const campusGradeCount = campusStructure.length;
@@ -2352,20 +4189,24 @@ function SchoolStructure() {
         {/* Header with Title and Actions */}
         <div className="glass-card rounded-3xl p-6 shadow-sm border border-white/10 flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-6">
            <div>
-              <Typography.Title level={2} className="!mb-1 font-bold tracking-tight text-gray-900 flex items-center gap-3">
+              <Typography.Title level={2} className="!mb-1 font-bold tracking-tight text-white flex items-center gap-3">
                  🏫 学校组织架构
               </Typography.Title>
-              <div className="text-gray-500 text-sm font-medium">包含 <b>普高</b> 与 <b>高复</b> 两大板块，三级穿透式管理（校区板块 ➔ 年级 ➔ 班级 ➔ 学生个人档案）</div>
+              <div className="text-slate-400 text-sm font-medium">包含 <b>普高</b> 与 <b>高复</b> 两大板块，三级穿透式管理（校区板块 ➔ 年级 ➔ 班级 ➔ 学生个人档案）</div>
            </div>
            <div className="flex flex-wrap items-center gap-3">
-                 <motion.button whileTap={{ scale: 0.95 }} onClick={() => { gradeForm.setFieldsValue({ campus: activeCampus }); setCreateGradeVisible(true); }} className="px-5 py-2.5 bg-white border border-gray-200 hover:border-indigo-300 shadow-sm text-gray-700 text-sm font-medium rounded-full transition-all">＋ 新建年级</motion.button>
-                 <motion.button whileTap={{ scale: 0.95 }} onClick={() => { classForm.setFieldsValue({ campus: activeCampus }); setCreateClassVisible(true); }} className="px-5 py-2.5 bg-white border border-gray-200 hover:border-indigo-300 shadow-sm text-gray-700 text-sm font-medium rounded-full transition-all">＋ 批量新建班级</motion.button>
-                 <motion.button whileTap={{ scale: 0.95 }} className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-full shadow-md transition-all shadow-indigo-200" onClick={() => { setBatchTransferVisible(true); setSelectedStudentIds([]); }}>跨校区/升降级调班</motion.button>
+                 {(user?.role === 'admin' || user?.role === 'grade_director' || user?.role === 'grade_admin' || user?.role === 'moral_leader') && (
+                   <>
+                     <motion.button whileTap={{ scale: 0.95 }} onClick={() => { gradeForm.setFieldsValue({ campus: activeCampus }); setCreateGradeVisible(true); }} className="px-5 py-2.5 bg-white/5 border border-white/10 hover:border-cyan-500/40 shadow-sm text-slate-300 text-sm font-medium rounded-full transition-all">＋ 新建年级</motion.button>
+                     <motion.button whileTap={{ scale: 0.95 }} onClick={() => { classForm.setFieldsValue({ campus: activeCampus }); setCreateClassVisible(true); }} className="px-5 py-2.5 bg-white/5 border border-white/10 hover:border-cyan-500/40 shadow-sm text-slate-300 text-sm font-medium rounded-full transition-all">＋ 批量新建班级</motion.button>
+                     <motion.button whileTap={{ scale: 0.95 }} className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-full shadow-md transition-all shadow-indigo-200" onClick={() => { setBatchTransferVisible(true); setSelectedStudentIds([]); }}>跨校区/升降级调班</motion.button>
+                   </>
+                 )}
            </div>
         </div>
 
         {/* Campus Switcher Segmented Bar */}
-        <div className="bg-white p-2 rounded-2xl border border-gray-100 shadow-sm mb-6 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="bg-white/[0.03] p-2 rounded-2xl border border-white/10 shadow-sm mb-6 flex flex-col md:flex-row items-center justify-between gap-4">
            <Segmented
               value={activeCampus}
               onChange={(val) => { setActiveCampus(val as any); setSelectedGrade(null); setSelectedClass(null); }}
@@ -2374,7 +4215,7 @@ function SchoolStructure() {
                     label: (
                        <div className="flex items-center gap-2 px-6 py-2.5 text-base font-bold">
                           <span>🏫 普高板块 (普通高中部)</span>
-                          <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full text-xs font-mono">{structure.filter(s=>(s.campus||'普高')==='普高').length}年级</span>
+                          <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full text-xs font-mono">{structure.filter(s => (s.campus || getDefaultCampusForGrade(s.grade)) === '普高').length}年级</span>
                        </div>
                     ),
                     value: '普高'
@@ -2383,19 +4224,19 @@ function SchoolStructure() {
                     label: (
                        <div className="flex items-center gap-2 px-6 py-2.5 text-base font-bold">
                           <span>🎓 高复板块 (高考复读部)</span>
-                          <span className="bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full text-xs font-mono">{structure.filter(s=>s.campus==='高复' || s.grade?.includes('高复')).length}年级</span>
+                          <span className="bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full text-xs font-mono">{structure.filter(s => (s.campus || getDefaultCampusForGrade(s.grade)) === '高复').length}年级</span>
                        </div>
                     ),
                     value: '高复'
                  }
               ]}
-              className="w-full md:w-auto p-1 bg-gray-100/80 rounded-xl"
+              className="w-full md:w-auto p-1 bg-white/5 rounded-xl"
            />
 
-           <div className="flex items-center gap-6 px-4 text-xs font-medium text-gray-500">
-              <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-indigo-500"></span>年级: <b className="text-gray-900 text-sm">{campusGradeCount}</b> 个</div>
-              <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-blue-500"></span>班级: <b className="text-gray-900 text-sm">{campusClassCount}</b> 个</div>
-              <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500"></span>学生档案: <b className="text-gray-900 text-sm">{campusStudentCount}</b> 人</div>
+           <div className="flex items-center gap-6 px-4 text-xs font-medium text-slate-400">
+              <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-indigo-500"></span>年级: <b className="text-white text-sm">{campusGradeCount}</b> 个</div>
+              <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-blue-500"></span>班级: <b className="text-white text-sm">{campusClassCount}</b> 个</div>
+              <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500"></span>学生档案: <b className="text-white text-sm">{campusStudentCount}</b> 人</div>
               <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>重点预警: <b className="text-red-600 text-sm">{campusWarningCount}</b> 人</div>
            </div>
         </div>
@@ -2412,9 +4253,9 @@ function SchoolStructure() {
                ))}
              </div>
         ) : campusStructure.length === 0 ? (
-             <motion.div initial={{opacity:0}} animate={{opacity:1}} className="text-center py-20 bg-white rounded-3xl border border-gray-100 border-dashed">
+             <motion.div initial={{opacity:0}} animate={{opacity:1}} className="text-center py-20 bg-white/[0.03] rounded-3xl border border-white/10 border-dashed">
                 <div className="text-5xl text-gray-300 mb-4">{activeCampus === '普高' ? '🏫' : '🎓'}</div>
-                <h3 className="text-xl font-bold text-gray-700 mb-2">{activeCampus}板块暂无年级架构</h3>
+                <h3 className="text-xl font-bold text-white mb-2">{activeCampus}板块暂无年级架构</h3>
                 <p className="text-gray-400 text-sm mb-4">点击右上角“新建年级”为{activeCampus}添加年级，或在批量新建班级中建立对应年级班级体系。</p>
                 <Button type="primary" className="rounded-full bg-indigo-600 font-bold" onClick={() => { gradeForm.setFieldsValue({ campus: activeCampus }); setCreateGradeVisible(true); }}>+ 新建{activeCampus}年级</Button>
              </motion.div>
@@ -2422,26 +4263,26 @@ function SchoolStructure() {
              <motion.div variants={containerVariants} initial="hidden" animate="show" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {campusStructure.map((item: any) => (
                    <motion.div key={item.grade} variants={itemVariants} 
-                      className="bg-white p-6 rounded-3xl shadow-[0_2px_12px_rgba(0,0,0,0.02)] border border-gray-100 hover:border-indigo-200 hover:shadow-lg transition-all cursor-pointer group flex flex-col justify-between"
+                      className="bg-white/[0.03] p-6 rounded-3xl shadow-sm border border-white/10 hover:border-cyan-500/40 hover:shadow-lg transition-all cursor-pointer group flex flex-col justify-between"
                       onClick={() => setSelectedGrade(item)}
                    >
                      <div>
                        <div className="flex justify-between items-start mb-3">
                           <div>
                             <span className="text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-600 mb-1 inline-block">{item.campus || activeCampus}</span>
-                            <h3 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+                            <h3 className="text-2xl font-bold text-white flex items-center gap-2">
                                {item.grade}
                             </h3>
                           </div>
                           <div className="flex items-center gap-2">
                              {item.totalWarnings > 0 && <span className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-md font-bold shadow-sm">{item.totalWarnings}预警</span>}
-                             {user?.role === 'admin' && (
+                             {isFullBusinessRoleUI(user?.role) && (
                                 <Button size="small" type="text" danger onClick={(e) => { e.stopPropagation(); handleDeleteGrade(item.grade); }} className="opacity-0 group-hover:opacity-100 transition-opacity">删除</Button>
                              )}
                              <div className="text-gray-300 group-hover:text-indigo-600 transition-colors text-lg font-bold">↗</div>
                           </div>
                        </div>
-                       <div className="flex items-center gap-4 text-xs font-medium text-gray-500 mb-5">
+                       <div className="flex items-center gap-4 text-xs font-medium text-slate-400 mb-5">
                           <span>包含 <b>{item.classes.length}</b> 个班级</span>
                           <span>•</span>
                           <span>已入档 <b>{item.totalStudents || 0}</b> 名学生</span>
@@ -2451,7 +4292,7 @@ function SchoolStructure() {
                        <div className="text-xs text-gray-400 mb-2 font-medium">班级列表 preview:</div>
                        <div className="flex flex-wrap gap-2">
                           {item.classes.slice(0, 6).map((cls:any) => (
-                             <div key={cls.name} className="px-3 py-1 bg-gray-50 text-gray-700 rounded-lg text-xs font-mono font-medium border border-gray-100 group-hover:bg-indigo-50/50 group-hover:border-indigo-100 transition-colors">
+                             <div key={cls.name} className="px-3 py-1 bg-white/5 text-slate-300 rounded-lg text-xs font-mono font-medium border border-white/10 group-hover:bg-cyan-500/10 group-hover:border-cyan-500/20 transition-colors">
                                 {cls.name} {cls.studentCount ? <span className="text-gray-400 font-normal">({cls.studentCount}人)</span> : null}
                              </div>
                           ))}
@@ -2475,17 +4316,17 @@ function SchoolStructure() {
             size={720}
             onClose={() => { setSelectedGrade(null); setSelectedClass(null); }}
             open={!!selectedGrade}
-            styles={{ body: { padding: '24px', backgroundColor: '#F8F9FA' } }}
+            styles={{ body: { padding: '24px', backgroundColor: '#0B0F17' } }}
         >
              {selectedClass ? (
                  /* Level 3: 学生个人档案列表 (Student Profile Cards) */
                  <motion.div initial={{opacity:0, x:20}} animate={{opacity:1, x:0}} className="flex flex-col h-full pb-6">
-                     <div className="mb-6 bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex justify-between items-center">
+                     <div className="mb-6 bg-white/[0.03] p-5 rounded-2xl border border-white/10 shadow-sm flex justify-between items-center">
                         <div>
                            <Button type="text" onClick={() => setSelectedClass(null)} className="mb-2 text-gray-500 font-medium flex items-center -ml-2 hover:text-indigo-600">
                               <span className="text-lg mr-1">←</span> 返回 {selectedGrade?.grade} 班级列表
                            </Button>
-                           <h3 className="text-2xl font-bold text-gray-900 flex items-center gap-3">
+                           <h3 className="text-2xl font-bold text-white flex items-center gap-3">
                               {selectedGrade?.grade} {selectedClass.name}
                               <Tag color="blue" className="rounded-full px-3">{classStudents.length} 名学生全员档案</Tag>
                            </h3>
@@ -2495,7 +4336,7 @@ function SchoolStructure() {
                         </Button>
                      </div>
                      
-                     <div className="flex justify-between items-center mb-4 bg-white px-4 py-3 rounded-xl border border-gray-100 shadow-sm">
+                     <div className="flex justify-between items-center mb-4 bg-white/[0.03] px-4 py-3 rounded-xl border border-white/10 shadow-sm">
                          <Checkbox 
                             onChange={(e) => setSelectedStudentIds(e.target.checked ? classStudents.map(s=>s.id) : [])}
                             checked={selectedStudentIds.length > 0 && selectedStudentIds.length === classStudents.length}
@@ -2524,7 +4365,7 @@ function SchoolStructure() {
                                       return <Tag color="green">健康常态</Tag>;
                                    };
                                    return (
-                                      <div key={s.id} className="p-4 bg-white rounded-2xl shadow-sm border border-gray-100 hover:border-indigo-300 hover:shadow-md transition-all flex items-start gap-4 group">
+                                      <div key={s.id} className="p-4 bg-white/[0.03] rounded-2xl shadow-sm border border-white/10 hover:border-cyan-500/40 hover:shadow-md transition-all flex items-start gap-4 group">
                                          <Checkbox 
                                             checked={selectedStudentIds.includes(s.id)} 
                                             onChange={(e) => {
@@ -2537,13 +4378,13 @@ function SchoolStructure() {
                                          <div className="flex-1 min-w-0">
                                             <div className="flex items-center justify-between gap-2 mb-1">
                                                <div className="flex items-center gap-2">
-                                                  <span className="font-bold text-gray-900 text-base">{s.name}</span>
-                                                  <span className="text-xs font-mono text-gray-400 bg-gray-50 px-2 py-0.5 rounded border">{s.studentNumber}</span>
+                                                  <span className="font-bold text-white text-base">{s.name}</span>
+                                                  <span className="text-xs font-mono text-slate-400 bg-white/5 px-2 py-0.5 rounded border border-white/10">{s.studentNumber}</span>
                                                   <span className="text-xs text-gray-500">{s.gender}</span>
                                                </div>
                                                {getBadge(s.warningLevel || 0)}
                                             </div>
-                                            <div className="text-xs text-gray-500 mb-2 flex items-center gap-3">
+                                            <div className="text-xs text-slate-400 mb-2 flex items-center gap-3">
                                                <span>校区: <b>{s.campus || activeCampus}</b></span>
                                                <span>•</span>
                                                <span>年级: <b>{s.grade}</b></span>
@@ -2551,16 +4392,16 @@ function SchoolStructure() {
                                                <span>班级: <b>{s.class}</b></span>
                                             </div>
                                             {s.riskOverview && (
-                                               <div className="text-xs bg-red-50/70 text-red-700 p-2 rounded-lg border border-red-100/60 font-medium mb-2">
+                                               <div className="text-xs bg-rose-500/10 text-rose-300 p-2 rounded-lg border border-rose-500/20 font-medium mb-2">
                                                   <b>预警风险概览:</b> {s.riskOverview}
                                                </div>
                                             )}
-                                            <div className="flex items-center gap-2 pt-1 border-t border-gray-50 mt-2">
-                                               <Button size="small" type="link" className="p-0 font-bold text-indigo-600 hover:text-indigo-800" onClick={() => navigate(`/students/${s.id}`)}>
+                                            <div className="flex items-center gap-2 pt-1 border-t border-white/10 mt-2">
+                                               <Button size="small" type="link" className="p-0 font-bold text-cyan-400 hover:text-cyan-300" onClick={() => navigate(`/students/${s.id}`)}>
                                                   查看“一生一策”完整档案 ↗
                                                </Button>
                                                <span className="text-gray-200">|</span>
-                                               <Button size="small" type="text" className="p-0 text-gray-500 hover:text-gray-800" onClick={() => { setSelectedStudentIds([s.id]); setBatchTransferVisible(true); }}>
+                                               <Button size="small" type="text" className="p-0 text-slate-400 hover:text-white" onClick={() => { setSelectedStudentIds([s.id]); setBatchTransferVisible(true); }}>
                                                   快速调班
                                                </Button>
                                             </div>
@@ -2575,9 +4416,9 @@ function SchoolStructure() {
              ) : (
                  /* Level 2: 班级列表 Cards */
                  <motion.div initial={{opacity:0, x: -20}} animate={{opacity:1, x:0}}>
-                    <div className="flex justify-between items-center mb-6 bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
+                    <div className="flex justify-between items-center mb-6 bg-white/[0.03] p-5 rounded-2xl border border-white/10 shadow-sm">
                        <div>
-                          <h3 className="text-lg font-bold text-gray-900">{selectedGrade?.grade} - 下属所有班级</h3>
+                          <h3 className="text-lg font-bold text-white">{selectedGrade?.grade} - 下属所有班级</h3>
                           <p className="text-xs text-gray-400 mt-0.5">点击具体班级卡片，穿透查看该班级学生个人档案列表</p>
                        </div>
                        <Button type="dashed" size="small" className="rounded-full" onClick={() => { classForm.setFieldsValue({ grade: selectedGrade?.grade, campus: selectedGrade?.campus || activeCampus }); setCreateClassVisible(true); }}>+ 新增班级</Button>
@@ -2585,18 +4426,18 @@ function SchoolStructure() {
 
                     <div className="grid grid-cols-2 gap-4">
                        {selectedGrade?.classes.length === 0 && (
-                          <div className="text-gray-400 col-span-2 text-center py-12 bg-white rounded-2xl border border-dashed border-gray-200">
+                          <div className="text-slate-400 col-span-2 text-center py-12 bg-white/[0.03] rounded-2xl border border-dashed border-white/10">
                              <div className="text-2xl mb-2">🏫</div>
                              该年级暂无班级数据，点击右上角新增
                           </div>
                        )}
                        {selectedGrade?.classes.map((cls:any) => (
-                           <div key={cls.name} className="bg-white border border-gray-100 hover:border-indigo-400 shadow-sm hover:shadow-md transition-all rounded-2xl p-5 cursor-pointer group relative overflow-hidden flex flex-col justify-between"
+                           <div key={cls.name} className="bg-white/[0.03] border border-white/10 hover:border-cyan-500/40 shadow-sm hover:shadow-md transition-all rounded-2xl p-5 cursor-pointer group relative overflow-hidden flex flex-col justify-between"
                                 onClick={() => { setSelectedClass(cls); loadStudentsForClass(selectedGrade.grade, cls.name); }}
                            >
                               <div className="flex justify-between items-start mb-3">
                                   <div>
-                                     <div className="font-bold text-xl text-gray-900 group-hover:text-indigo-600 transition-colors flex items-center gap-2">
+                                     <div className="font-bold text-xl text-white group-hover:text-cyan-300 transition-colors flex items-center gap-2">
                                         {cls.name}
                                      </div>
                                      <div className="text-xs text-gray-400 mt-1 font-mono">
@@ -2608,7 +4449,7 @@ function SchoolStructure() {
                                   >×</Button>
                               </div>
 
-                              <div className="flex justify-between items-center pt-2 border-t border-gray-50 mt-2">
+                              <div className="flex justify-between items-center pt-2 border-t border-white/10 mt-2">
                                  {cls.warningCount > 0 ? (
                                     <span className="text-xs font-bold text-red-600 bg-red-50 px-2 py-0.5 rounded-md">
                                        预警人数: {cls.warningCount}
@@ -2652,7 +4493,7 @@ function SchoolStructure() {
               
               <div className="grid grid-cols-2 gap-4 bg-indigo-50/50 p-5 border border-indigo-100 rounded-2xl mb-8">
                  <div className="col-span-2 text-indigo-700 font-bold mb-1 border-b border-indigo-100/50 pb-2 flex items-center"><span className="w-2 h-2 rounded-full bg-indigo-500 mr-2 animate-pulse"></span>目标层级</div>
-                 <Form.Item name="targetGrade" label="目标年级" rules={[{required: true}]} className="mb-0"><Input placeholder="如: 24级, 26级高复或毕业库" className="rounded-xl h-11" /></Form.Item>
+                 <Form.Item name="targetGrade" label="目标年级" rules={[{required: true}]} className="mb-0"><Input placeholder="如: 24级, 27级或毕业库" className="rounded-xl h-11" /></Form.Item>
                  <Form.Item name="targetClass" label="目标班级 (选填)" className="mb-0"><Input placeholder={selectedStudentIds.length > 0 ? "输入目标班级" : "不填则保持原班数字"} className="rounded-xl h-11" /></Form.Item>
               </div>
               
@@ -2671,8 +4512,8 @@ function SchoolStructure() {
                    <Radio.Button value="高复" className="flex-1 text-center font-bold">🎓 高考复读部 (高复)</Radio.Button>
                 </Radio.Group>
              </Form.Item>
-             <Form.Item name="name" label="年级名称" rules={[{required: true}]} extra="建议使用规范命名，例如 '2023级' 或 '26级高复'。">
-                <Input placeholder="输入年级名称" className="rounded-xl h-12 bg-gray-50 hover:bg-white border-transparent hover:border-gray-300 transition-all focus:bg-white" />
+             <Form.Item name="name" label="年级名称" rules={[{required: true}]} extra="建议使用规范年级命名（如 '27级'、'26级'），校区请在上方独立选择，系统将根据年份动态识别默认校区。">
+                <Input placeholder="输入年级名称 (如: 27级)" className="rounded-xl h-12 bg-gray-50 hover:bg-white border-transparent hover:border-gray-300 transition-all focus:bg-white" />
              </Form.Item>
              <Form.Item className="mb-0 mt-8">
                 <Button type="primary" htmlType="submit" className="w-full rounded-full h-12 font-bold text-base shadow-sm">保存年级记录</Button>
@@ -2730,7 +4571,12 @@ function UserManagement() {
   const handleEditUserStart = (record: any) => {
       setEditingUser(record);
       setSelectedRole(record.role);
-      const initialGrades = record.grade ? (record.grade.includes(',') ? record.grade.split(',').map((s: string) => s.trim()) : (record.role === 'psychology_teacher' || record.role === 'grade_director' ? [record.grade] : record.grade)) : undefined;
+      let initialGrades: any;
+      if (record.role === 'psychology_teacher') {
+          initialGrades = record.assignedGrades || (record.grade ? record.grade.split(',').map((s: string) => s.trim()).filter(Boolean) : []);
+      } else {
+          initialGrades = Array.isArray(record.assignedGrades) ? record.assignedGrades[0] : (record.grade ? record.grade.split(',')[0].trim() : record.grade);
+      }
       const firstGrade = Array.isArray(initialGrades) ? initialGrades[0] : initialGrades;
       setSelectedGradeForClass(firstGrade);
       editForm.setFieldsValue({
@@ -2748,19 +4594,23 @@ function UserManagement() {
           const payload = { ...values };
 
           let assignedGrades: string[] = [];
-          if (Array.isArray(payload.grade)) {
-              assignedGrades = payload.grade;
-          } else if (typeof payload.grade === 'string' && payload.grade.trim()) {
-              assignedGrades = payload.grade.split(',').map((s: string) => s.trim()).filter(Boolean);
+          if (payload.role === 'psychology_teacher') {
+              if (Array.isArray(payload.grade)) {
+                  assignedGrades = payload.grade;
+              } else if (typeof payload.grade === 'string' && payload.grade.trim()) {
+                  assignedGrades = payload.grade.split(',').map((s: string) => s.trim()).filter(Boolean);
+              }
+              if (assignedGrades.length === 0) {
+                  message.warning("专职心理老师必须至少勾选分配一个负责年级！");
+                  return;
+              }
+              payload.grade = assignedGrades.join(',');
+              payload.assignedGrades = [...assignedGrades];
+          } else {
+              const singleGrade = Array.isArray(payload.grade) ? payload.grade[0] : payload.grade;
+              payload.grade = singleGrade || '';
+              payload.assignedGrades = singleGrade ? [singleGrade] : [];
           }
-
-          if ((payload.role === 'psychology_teacher' || payload.role === 'grade_director') && assignedGrades.length === 0) {
-              message.warning("心理老师必须至少分配一个负责年级！");
-              return;
-          }
-
-          payload.grade = assignedGrades.join(',');
-          payload.assignedGrades = [...assignedGrades];
 
           const res = await axiosInstance.put(`/users/${editingUser.id}`, payload);
           const updatedUser = res.data;
@@ -2771,7 +4621,7 @@ function UserManagement() {
                   return {
                       ...u,
                       ...updatedUser,
-                      assignedGrades: [...assignedGrades]
+                      assignedGrades: payload.assignedGrades
                   };
               }
               return u;
@@ -2783,14 +4633,14 @@ function UserManagement() {
               const updatedCurrentUser = {
                   ...authData.user,
                   ...updatedUser,
-                  assignedGrades: [...assignedGrades]
+                  assignedGrades: payload.assignedGrades
               };
               localStorage.setItem('user', JSON.stringify(updatedCurrentUser));
           }
 
           // 3. Close modal and show feedback toast
           setEditUserModalVisible(false);
-          message.success("账号权限与负责年级已成功更新并生效！");
+          message.success("账号权限与负责年级已成功更新生效！");
           loadUsers();
       } catch(e: any) {
           message.error(e?.response?.data?.error || '编辑失败');
@@ -2903,20 +4753,22 @@ function UserManagement() {
        const payload = { ...values };
 
        let assignedGrades: string[] = [];
-       if (Array.isArray(payload.grade)) {
-           assignedGrades = payload.grade;
-       } else if (typeof payload.grade === 'string' && payload.grade.trim()) {
-           assignedGrades = payload.grade.split(',').map((s: string) => s.trim()).filter(Boolean);
-       }
-
-       if ((payload.role === 'psychology_teacher' || payload.role === 'grade_director') && assignedGrades.length === 0) {
-           message.warning("心理老师必须至少分配一个负责年级！");
-           return;
-       }
-
-       if (payload.role === 'psychology_teacher' || payload.role === 'grade_director') {
+       if (payload.role === 'psychology_teacher') {
+           if (Array.isArray(payload.grade)) {
+               assignedGrades = payload.grade;
+           } else if (typeof payload.grade === 'string' && payload.grade.trim()) {
+               assignedGrades = payload.grade.split(',').map((s: string) => s.trim()).filter(Boolean);
+           }
+           if (assignedGrades.length === 0) {
+               message.warning("心理老师必须至少勾选分配一个负责年级！");
+               return;
+           }
            payload.grade = assignedGrades.join(',');
            payload.assignedGrades = [...assignedGrades];
+       } else if (payload.role === 'grade_director' || payload.role === 'head_teacher') {
+           const singleGrade = Array.isArray(payload.grade) ? payload.grade[0] : payload.grade;
+           payload.grade = singleGrade || '';
+           payload.assignedGrades = singleGrade ? [singleGrade] : [];
        }
 
        if (payload.role === 'head_teacher') {
@@ -2972,7 +4824,7 @@ function UserManagement() {
     <div className="p-6">
       <div className="flex justify-between items-center mb-6">
         <div>
-          <h2 className="text-2xl font-bold text-gray-900">用户管理</h2>
+          <h2 className="text-2xl font-bold text-white">用户管理</h2>
           <p className="text-gray-500 text-sm mt-1">支持心理老师、年级主任跨多年级管理配置</p>
         </div>
         <Space>
@@ -2980,7 +4832,7 @@ function UserManagement() {
           <Button onClick={() => setIsBatchModalVisible(true)}>批量生成班主任账号</Button>
         </Space>
       </div>
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden" style={{ minHeight: 400 }}>
+      <div className="bg-white/[0.03] rounded-2xl shadow-sm border border-white/10 overflow-hidden" style={{ minHeight: 400 }}>
          {/* @ts-ignore - bypassing antd nested types issue */}
         <Table dataSource={users} columns={columns} rowKey="id" loading={loading} />
       </div>
@@ -3002,8 +4854,8 @@ function UserManagement() {
               </Select>
            </Form.Item>
            
-           {(selectedRole === 'grade_director' || selectedRole === 'psychology_teacher') && (
-               <Form.Item name="grade" label="负责年级 (支持勾选多选年级)" rules={[{required: true, message: '请至少勾选一个负责年级'}]} extra="心理老师可同时勾选管理多个年级（例如：同时勾选26级、25级）">
+           {selectedRole === 'psychology_teacher' && (
+               <Form.Item name="grade" label="负责年级 (支持勾选跨多个年级)" rules={[{required: true, message: '请至少勾选一个负责年级'}]} extra="心理老师专属：可同时勾选管理多个年级（例如：同时勾选26级、25级）">
                  <Checkbox.Group className="w-full grid grid-cols-2 gap-2">
                    {structure.map((g: any) => (
                      <div key={g.grade} className="border border-slate-200 p-2.5 rounded-xl hover:border-cyan-500 bg-slate-50/60 hover:bg-white transition-all flex items-center">
@@ -3013,6 +4865,14 @@ function UserManagement() {
                      </div>
                    ))}
                  </Checkbox.Group>
+               </Form.Item>
+           )}
+
+           {selectedRole === 'grade_director' && (
+               <Form.Item name="grade" label="管辖年级 (单选限定)" rules={[{required: true, message: '请选择管辖年级'}]} extra="年级主任权限边界：严格限定单选绑定单一管辖年级">
+                 <Select placeholder="选择管辖单年级" showSearch>
+                   {structure.map((g: any) => <Option key={g.grade} value={g.grade}>{g.grade}</Option>)}
+                 </Select>
                </Form.Item>
            )}
 
@@ -3062,8 +4922,8 @@ function UserManagement() {
 
            <Form.Item name="name" label="姓名 (真实姓名)" rules={[{required: true}]}><Input placeholder="例如: 张老师"/></Form.Item>
 
-           {(selectedRole === 'grade_director' || selectedRole === 'psychology_teacher') && (
-               <Form.Item name="grade" label="负责年级 (支持勾选多选年级)" rules={[{required: true, message: '请至少勾选一个负责年级'}]} extra="心理老师可同时勾选管理多个年级（例如：同时勾选26级、25级）">
+           {selectedRole === 'psychology_teacher' && (
+               <Form.Item name="grade" label="负责年级 (支持勾选跨多个年级)" rules={[{required: true, message: '请至少勾选一个负责年级'}]} extra="心理老师专属：可同时勾选管理多个年级（例如：同时勾选26级、25级）">
                  <Checkbox.Group className="w-full grid grid-cols-2 gap-2">
                    {structure.map((item: any) => (
                      <div key={item.grade} className="border border-slate-200 p-2.5 rounded-xl hover:border-cyan-500 bg-slate-50/60 hover:bg-white transition-all flex items-center">
@@ -3073,6 +4933,14 @@ function UserManagement() {
                      </div>
                    ))}
                  </Checkbox.Group>
+               </Form.Item>
+           )}
+
+           {selectedRole === 'grade_director' && (
+               <Form.Item name="grade" label="管辖年级 (单选限定)" rules={[{required: true, message: '请选择管辖年级'}]} extra="年级主任权限边界：严格限定单选绑定单一管辖年级">
+                 <Select placeholder="选择管辖单年级" showSearch>
+                   {structure.map((item: any) => <Option key={item.grade} value={item.grade}>{item.grade}</Option>)}
+                 </Select>
                </Form.Item>
            )}
 
@@ -3125,39 +4993,290 @@ function UserManagement() {
 
 function AuditLogs() {
   const [logs, setLogs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [total, setTotal] = useState(0);
+
+  // Filters
+  const [actionFilter, setActionFilter] = useState<string>('');
+  const [targetTypeFilter, setTargetTypeFilter] = useState<string>('');
+  const [actorNameFilter, setActorNameFilter] = useState<string>('');
+  const [requestIdFilter, setRequestIdFilter] = useState<string>('');
+  const [exporting, setExporting] = useState(false);
+
+  const fetchLogs = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params: any = { page, pageSize };
+      if (actionFilter) params.action = actionFilter;
+      if (targetTypeFilter) params.targetType = targetTypeFilter;
+      if (actorNameFilter.trim()) params.actorName = actorNameFilter.trim();
+      if (requestIdFilter.trim()) params.requestId = requestIdFilter.trim();
+
+      const res = await axiosInstance.get('/audit-logs', { params });
+      if (res.data) {
+        setLogs(res.data.logs || []);
+        setTotal(res.data.total || 0);
+      }
+    } catch (err: any) {
+      // Fallback to legacy endpoint if needed
+      try {
+        const fallbackRes = await axiosInstance.get('/audit');
+        const list = Array.isArray(fallbackRes.data) ? fallbackRes.data : [];
+        setLogs(list);
+        setTotal(list.length);
+      } catch {
+        message.error('加载审计日志失败');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [page, pageSize, actionFilter, targetTypeFilter, actorNameFilter, requestIdFilter]);
 
   useEffect(() => {
-    axiosInstance.get('/audit').then(res => {
-      setLogs(Array.isArray(res.data) ? res.data : []);
-      setLoading(false);
-    }).catch(err => {
-      // message.error('权限不足');
-      setLoading(false);
-    });
-  }, []);
+    fetchLogs();
+  }, [fetchLogs]);
+
+  const handleExport = async (format: 'json' | 'csv' = 'json') => {
+    setExporting(true);
+    try {
+      const params: any = { format };
+      if (actionFilter) params.action = actionFilter;
+      if (targetTypeFilter) params.targetType = targetTypeFilter;
+      if (actorNameFilter.trim()) params.actorName = actorNameFilter.trim();
+      if (requestIdFilter.trim()) params.requestId = requestIdFilter.trim();
+
+      const res = await axiosInstance.get('/audit-logs/export', { params, responseType: 'blob' });
+      const blob = new Blob([res.data], { type: format === 'csv' ? 'text/csv;charset=utf-8;' : 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `audit-logs-${dayjs().format('YYYYMMDD-HHmmss')}.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      message.success('审计日志已导出');
+    } catch {
+      message.error('导出审计日志失败');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const columns = [
-    { title: '时间', dataIndex: 'timestamp', key: 'timestamp', render: (t: string) => new Date(t).toLocaleString('zh-CN', { hour12: false }) },
-    { title: '操作人', key: 'user', render: (_: any, record: any) => record.user ? `${record.user.name} (${record.user.username})` : '未知' },
-    { title: '动作', dataIndex: 'action', key: 'action', render: (val: string) => {
-        const map: any = { VIEW: '查看档案', UPDATE: '更新资料', CREATE: '新建记录', DELETE: '删除数据', LOGIN: '系统登录' };
-        return <Tag color={val === 'DELETE' ? 'red' : (val === 'CREATE' ? 'green' : 'blue')}>{map[val] || val}</Tag>;
-    }},
-    { title: '目标模块', dataIndex: 'targetType', key: 'targetType', render: (val: string) => {
-        const map: any = { student: '学生档案', user: '系统账号', Consultation: '咨询室记录', Tracking: '预警跟踪', Incident: '突发事件', TestResult: '心理测评' };
-        return map[val] || map[val?.toLowerCase()] || val;
-    }},
-    { title: '详细说明', dataIndex: 'details', key: 'details' },
-    { title: 'IP地址', dataIndex: 'ipAddress', key: 'ipAddress', render: (v: string) => <span className="font-mono text-xs text-gray-500">{v}</span> }
+    {
+      title: '时间 / Request ID',
+      key: 'timeReq',
+      width: 220,
+      render: (_: any, r: any) => (
+        <div>
+          <div className="font-mono text-xs text-white">
+            {r.timestamp ? new Date(r.timestamp).toLocaleString('zh-CN', { hour12: false }) : '-'}
+          </div>
+          {r.requestId && (
+            <Tag color="geekblue" className="text-[10px] font-mono mt-1">
+              req: {r.requestId.slice(0, 8)}...
+            </Tag>
+          )}
+        </div>
+      )
+    },
+    {
+      title: '操作人',
+      key: 'actor',
+      width: 170,
+      render: (_: any, r: any) => (
+        <div>
+          <div className="font-bold text-white text-xs">
+            {r.actorNameSnapshot || r.user?.name || '系统 / 未知'}
+          </div>
+          <div className="text-[11px] text-slate-400">
+            {r.actorRoleSnapshot || r.user?.role || '-'}
+          </div>
+        </div>
+      )
+    },
+    {
+      title: '动作',
+      dataIndex: 'action',
+      key: 'action',
+      width: 130,
+      render: (val: string) => {
+        const color = val?.includes('DELETE') || val?.includes('REJECT')
+          ? 'red'
+          : val?.includes('CREATE') || val?.includes('APPROVE')
+          ? 'green'
+          : 'cyan';
+        return <Tag color={color} className="font-bold">{val}</Tag>;
+      }
+    },
+    {
+      title: '目标实体',
+      key: 'target',
+      width: 130,
+      render: (_: any, r: any) => (
+        <div>
+          <Tag color="default">{r.targetType || '-'}</Tag>
+          {r.targetId && <span className="font-mono text-xs text-slate-400">#{r.targetId}</span>}
+        </div>
+      )
+    },
+    {
+      title: '详细说明 / 事由',
+      dataIndex: 'details',
+      key: 'details',
+      render: (val: string, r: any) => (
+        <div className="text-xs text-slate-300 max-w-md">
+          <span>{val || '-'}</span>
+          {r.extra && typeof r.extra === 'object' && Object.keys(r.extra).length > 0 && (
+            <div className="mt-1 p-1.5 bg-black/40 rounded border border-white/5 font-mono text-[10px] text-slate-400 overflow-x-auto">
+              {JSON.stringify(r.extra)}
+            </div>
+          )}
+        </div>
+      )
+    },
+    {
+      title: '状态',
+      key: 'status',
+      width: 100,
+      render: (_: any, r: any) => {
+        const isOk = r.success !== false && (!r.statusCode || r.statusCode < 400);
+        return (
+          <Tag color={isOk ? 'green' : 'red'} className="font-bold">
+            {r.statusCode || (isOk ? '200' : 'ERR')}
+          </Tag>
+        );
+      }
+    },
+    {
+      title: 'IP 地址',
+      dataIndex: 'ipAddress',
+      key: 'ipAddress',
+      width: 130,
+      render: (v: string) => <span className="font-mono text-xs text-slate-500">{v || '-'}</span>
+    }
   ];
 
   return (
-    <div className="p-6">
-      <h2 className="text-2xl font-semibold mb-6">系统安全与审计日志</h2>
-      <div className="bg-white overflow-hidden p-2 rounded shadow-sm border border-gray-100">
-        {/* @ts-ignore */}
-        <Table dataSource={logs} columns={columns} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }} />
+    <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pb-4 border-b border-white/10">
+        <div>
+          <h2 className="text-xl font-black text-white flex items-center gap-2">
+            <FileTextOutlined className="text-[#00E5FF]" /> 系统全景安全与审计日志
+          </h2>
+          <p className="text-xs text-slate-400 mt-1">
+            不可篡改的安全审计日志：记录所有敏感档案调阅、两级解密审批、微上报流转、异常访问与管理操作。
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            onClick={() => handleExport('json')}
+            loading={exporting}
+            className="bg-white/10 hover:bg-white/20 text-white rounded-xl border-white/20 text-xs"
+          >
+            导出 JSON
+          </Button>
+          <Button
+            type="primary"
+            onClick={() => handleExport('csv')}
+            loading={exporting}
+            className="bg-gradient-to-r from-[#00E5FF] to-[#00E676] text-black font-bold rounded-xl border-none text-xs"
+          >
+            导出 CSV
+          </Button>
+        </div>
+      </div>
+
+      {/* Filter Toolbar */}
+      <div className="glass-card p-4 rounded-2xl border border-white/10 flex flex-wrap items-center gap-3">
+        <Input
+          placeholder="搜索操作人姓名"
+          value={actorNameFilter}
+          onChange={e => setActorNameFilter(e.target.value)}
+          onPressEnter={fetchLogs}
+          className="w-40 rounded-xl text-xs"
+          allowClear
+        />
+        <Input
+          placeholder="搜索 Request ID"
+          value={requestIdFilter}
+          onChange={e => setRequestIdFilter(e.target.value)}
+          onPressEnter={fetchLogs}
+          className="w-48 rounded-xl text-xs font-mono"
+          allowClear
+        />
+        <Select
+          placeholder="操作动作筛选"
+          value={actionFilter || undefined}
+          onChange={val => setActionFilter(val || '')}
+          className="w-44"
+          allowClear
+          options={[
+            { value: 'VIEW', label: 'VIEW (查看档案)' },
+            { value: 'CREATE_ARCHIVE_ACCESS_REQUEST', label: 'CREATE_ARCHIVE_ACCESS_REQUEST (调阅申请)' },
+            { value: 'PSYCHOLOGY_REVIEW_ARCHIVE_ACCESS', label: 'PSYCHOLOGY_REVIEW (初审)' },
+            { value: 'ADMIN_REVIEW_ARCHIVE_ACCESS', label: 'ADMIN_REVIEW (终审)' },
+            { value: 'CREATE_MICRO_REPORT', label: 'CREATE_MICRO_REPORT (3秒微上报)' },
+            { value: 'UPDATE', label: 'UPDATE (更新)' },
+            { value: 'DELETE', label: 'DELETE (删除)' },
+          ]}
+        />
+        <Select
+          placeholder="目标实体筛选"
+          value={targetTypeFilter || undefined}
+          onChange={val => setTargetTypeFilter(val || '')}
+          className="w-40"
+          allowClear
+          options={[
+            { value: 'student', label: 'student (学生档案)' },
+            { value: 'ArchiveAccessRequest', label: 'ArchiveAccessRequest (调阅申请)' },
+            { value: 'ObservationRecord', label: 'ObservationRecord (微上报)' },
+            { value: 'Consultation', label: 'Consultation (咨询记录)' },
+            { value: 'user', label: 'user (系统账号)' },
+          ]}
+        />
+        <Button
+          type="primary"
+          onClick={fetchLogs}
+          className="bg-[#00E5FF] text-black font-bold rounded-xl border-none text-xs"
+        >
+          查询
+        </Button>
+        <Button
+          onClick={() => {
+            setActionFilter('');
+            setTargetTypeFilter('');
+            setActorNameFilter('');
+            setRequestIdFilter('');
+          }}
+          className="rounded-xl border-white/20 text-slate-300 text-xs"
+        >
+          重置
+        </Button>
+      </div>
+
+      <div className="glass-card p-4 rounded-3xl border border-white/10 overflow-hidden">
+        <Table
+          dataSource={logs}
+          columns={columns}
+          rowKey="id"
+          loading={loading}
+          size="middle"
+          pagination={{
+            current: page,
+            pageSize,
+            total,
+            showSizeChanger: true,
+            onChange: (p, ps) => {
+              setPage(p);
+              setPageSize(ps);
+            }
+          }}
+          className="custom-table"
+        />
       </div>
     </div>
   );
@@ -3179,24 +5298,23 @@ function ClassTransferWorkbench() {
   // Excel Upload State
   const [excelData, setExcelData] = useState<any[]>([]);
   const [excelLoading, setExcelLoading] = useState(false);
-  const [excelBatchReason, setExcelBatchReason] = useState('高一选课走班批量分班调整');
+  const [excelBatchReason, setExcelBatchReason] = useState('年级选课走班批量分班调整');
 
   const loadAllData = async () => {
     setLoading(true);
     try {
-      const [stuRes, structRes, auditRes] = await Promise.all([
+      const [stuRes, structRes, transferLogsRes, auditRes] = await Promise.all([
         axiosInstance.get('/students'),
         axiosInstance.get('/structure'),
+        axiosInstance.get('/transfer-logs').catch(() => ({ data: [] })),
         axiosInstance.get('/audit').catch(() => ({ data: [] }))
       ]);
       const stuList = Array.isArray(stuRes.data) ? stuRes.data : [];
       setStudents(stuList);
       setStructure(Array.isArray(structRes.data) ? structRes.data : []);
 
-      // Gather audit/transfer logs
-      const auditList = Array.isArray(auditRes.data) ? auditRes.data : [];
-      const filteredAudit = auditList.filter((a: any) => a.action === 'TRANSFER' || a.action === 'BATCH_TRANSFER');
-      setTransferLogs(filteredAudit);
+      const logsFromDb = Array.isArray(transferLogsRes.data) ? transferLogsRes.data : [];
+      setTransferLogs(logsFromDb);
     } catch(e) {
       console.error(e);
     } finally {
@@ -3210,14 +5328,14 @@ function ClassTransferWorkbench() {
 
   const downloadExcelTemplate = () => {
     const templateData = [
-      { '学号': '2025001', '姓名': '张三', '原班级': '2501班', '新年级': '25级', '新班级': '2503班', '调班原因': '高一选课走班物化生组合' },
-      { '学号': '2025002', '姓名': '李四', '原班级': '2501班', '新年级': '25级', '新班级': '2505班', '调班原因': '高一选课走班政史地组合' },
+      { '学号': '2025001', '姓名': '张三', '原班级': '2501班', '新年级': '25级', '新班级': '2503班', '调班原因': '选课走班物化生组合' },
+      { '学号': '2025002', '姓名': '李四', '原班级': '2501班', '新年级': '25级', '新班级': '2505班', '调班原因': '选课走班政史地组合' },
       { '学号': '2025003', '姓名': '王五', '原班级': '2502班', '新年级': '25级', '新班级': '2502班', '调班原因': '选科组合微调' }
     ];
     const ws = XLSX.utils.json_to_sheet(templateData);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "选课分班导入模板");
-    XLSX.writeFile(wb, "高一选课走班批量分班导入模板.xlsx");
+    XLSX.writeFile(wb, "选课走班批量分班导入模板.xlsx");
   };
 
   const handleFileUpload = (file: File) => {
@@ -3246,7 +5364,7 @@ function ClassTransferWorkbench() {
             const matches = students.filter(s => s.name === name);
             if (matches.length === 1) matched = matches[0];
             else if (matches.length > 1 && fromClass) {
-              matched = matches.find(s => s.class.includes(fromClass) || fromClass.includes(s.class));
+              matched = matches.find(s => (s.class && s.class.includes(fromClass)) || (fromClass && fromClass.includes(s.class)));
             }
           }
 
@@ -3295,7 +5413,7 @@ function ClassTransferWorkbench() {
         reason: excelBatchReason
       });
 
-      message.success(`高一选课走班分班调整成功！已为 ${res.data.count || 0} 名学生更新班级及心理档案关联`);
+      message.success(`选课走班分班调整成功！已为 ${res.data.count || 0} 名学生更新班级及心理档案关联`);
       setExcelData([]);
       loadAllData();
     } catch(e: any) {
@@ -3323,7 +5441,7 @@ function ClassTransferWorkbench() {
   };
 
   const filteredStudents = searchKw.trim() 
-    ? students.filter(s => s.name.includes(searchKw) || String(s.studentNumber).includes(searchKw) || s.class.includes(searchKw))
+    ? students.filter(s => (s.name || '').includes(searchKw) || String(s.studentNumber || '').includes(searchKw) || (s.class || '').includes(searchKw))
     : [];
 
   const excelColumns = [
@@ -3351,7 +5469,7 @@ function ClassTransferWorkbench() {
                  </div>
                  <div>
                     <h1 className="text-2xl font-black text-white tracking-tight flex items-center gap-2">
-                      学籍异动与高一选课走班管理系统
+                      学籍异动与选课走班管理系统
                       <span className="text-xs px-2 py-0.5 rounded-full bg-[#00E5FF]/20 text-[#00E5FF] border border-[#00E5FF]/30 font-mono font-normal">K12-MODULE</span>
                     </h1>
                     <p className="text-slate-400 text-xs mt-1">支持选课分班批量 Excel 导入、个别调班履历追踪与年级组数据隔离安全权限</p>
@@ -3364,7 +5482,7 @@ function ClassTransferWorkbench() {
                  onClick={() => setActiveTab('excel')}
                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${activeTab === 'excel' ? 'bg-gradient-to-r from-[#00E5FF] to-[#00E676] text-black shadow-[0_0_15px_rgba(0,229,255,0.3)]' : 'text-slate-300 hover:text-white hover:bg-white/5'}`}
               >
-                 📊 高一选课批量分班
+                 📊 选课批量分班
               </button>
               <button 
                  onClick={() => setActiveTab('single')}
@@ -3395,7 +5513,7 @@ function ClassTransferWorkbench() {
                     <div className="flex justify-between items-center pb-3 border-b border-white/10">
                        <h3 className="font-bold text-white flex items-center gap-2">
                           <span className="w-2.5 h-2.5 rounded-full bg-[#00E5FF] shadow-[0_0_8px_#00E5FF]"></span>
-                          上传高一选课走班分班 Excel 文件
+                          上传选课走班分班 Excel 文件
                        </h3>
                        <Button onClick={downloadExcelTemplate} icon={<FileText size={14}/>} type="dashed" className="rounded-xl text-xs font-medium border-white/20 text-slate-300 hover:text-white hover:border-[#00E5FF]">
                           下载标准分班 Excel 模板
@@ -3448,7 +5566,7 @@ function ClassTransferWorkbench() {
                              onClick={executeExcelBatchTransfer}
                              className="bg-gradient-to-r from-[#00E5FF] to-[#00E676] text-black font-bold rounded-xl h-10 px-6 border-none shadow-[0_0_15px_rgba(0,229,255,0.4)]"
                           >
-                             一键执行高一选课批量分班
+                             一键执行选课批量分班
                           </Button>
                        </div>
                     </div>
@@ -3529,7 +5647,7 @@ function ClassTransferWorkbench() {
                              <Option value="24级">24级 (2024年入学)</Option>
                              <Option value="25级">25级 (2025年入学)</Option>
                              <Option value="26级">26级 (2026年入学)</Option>
-                             <Option value="26级高复">26级高复 (高考复读部)</Option>
+                             <Option value="27级">27级 (2027年毕业/高复)</Option>
                           </Select>
                        </Form.Item>
 
@@ -3540,11 +5658,11 @@ function ClassTransferWorkbench() {
 
                     <Form.Item name="reason" label={<span className="text-slate-300 font-semibold">调班/异动原由</span>} rules={[{required: true, message: '请输入调班原因'}]} initialValue="日常个别学籍调班/选课走班微调">
                        <Select placeholder="选择或输入异动原因" className="h-11">
-                          <Option value="高一选课走班物化生组合调整">高一选课走班物化生组合调整</Option>
-                          <Option value="高一选课走班政史地组合调整">高一选课走班政史地组合调整</Option>
+                          <Option value="选课走班物化生组合调整">选课走班物化生组合调整</Option>
+                          <Option value="选课走班政史地组合调整">选课走班政史地组合调整</Option>
                           <Option value="艺术体育特长班分流调班">艺术体育特长班分流调班</Option>
                           <Option value="学生心理适应与同伴关系微调">学生心理适应与同伴关系微调</Option>
-                          <Option value="高复部班级重新组合">高复部班级重新组合</Option>
+                          <Option value="高考复读部班级重新组合">高考复读部班级重新组合</Option>
                        </Select>
                     </Form.Item>
 
@@ -3583,15 +5701,22 @@ function ClassTransferWorkbench() {
               <div className="space-y-4">
                  {transferLogs.length > 0 ? (
                     <Timeline mode="alternate">
-                       {transferLogs.map((log, i) => (
-                          <Timeline.Item key={i} color="cyan">
-                             <div className="bg-white/[0.03] p-4 rounded-2xl border border-white/10 hover:border-[#00E5FF]/40 transition-all text-xs space-y-1">
-                                <div className="font-bold text-sm text-white">{log.details || '学籍/班级异动调整'}</div>
-                                <div className="text-slate-400">经办人: <span className="font-medium text-slate-200">{log.user?.name || log.user?.username || '系统管理员'}</span></div>
-                                <div className="text-slate-500 font-mono text-[11px]">{new Date(log.timestamp).toLocaleString('zh-CN')}</div>
-                             </div>
-                          </Timeline.Item>
-                       ))}
+                       {transferLogs.map((log, i) => {
+                          const studentName = log.student?.name || (log.details ? '' : `学生ID: ${log.studentId}`);
+                          const title = log.details || `【${studentName}】从 ${log.fromGrade || ''} ${log.fromClass || ''} 调至 ${log.toGrade || ''} ${log.toClass || ''}`;
+                          const operator = log.operatorName || log.user?.name || log.user?.username || '系统操作员';
+                          const timeStr = new Date(log.createdAt || log.timestamp).toLocaleString('zh-CN');
+                          return (
+                             <Timeline.Item key={log.id || i} color="cyan">
+                                <div className="bg-white/[0.03] p-4 rounded-2xl border border-white/10 hover:border-[#00E5FF]/40 transition-all text-xs space-y-1">
+                                   <div className="font-bold text-sm text-white">{title}</div>
+                                   {log.reason && <div className="text-cyan-300">异动原因: {log.reason}</div>}
+                                   <div className="text-slate-400">经办人: <span className="font-medium text-slate-200">{operator}</span></div>
+                                   <div className="text-slate-500 font-mono text-[11px]">{timeStr}</div>
+                                </div>
+                             </Timeline.Item>
+                          );
+                       })}
                     </Timeline>
                  ) : (
                     <div className="text-center py-12 text-slate-500 text-xs">暂无调班履历，可在上方界面执行选课分班或单人调班</div>
@@ -3618,7 +5743,7 @@ function ClassTransferWorkbench() {
                     </li>
                     <li className="flex items-start gap-2">
                        <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] mt-1.5 flex-shrink-0 shadow-[0_0_8px_#00E5FF]"></span>
-                       <span><b>选课分班与调班:</b> 拥有本年级【高一选课批量分班导入】与【单人走班微调】权限。</span>
+                       <span><b>选课分班与调班:</b> 拥有本年级【选课走班批量分班导入】与【单人走班微调】权限。</span>
                     </li>
                  </ul>
               </div>
@@ -3659,39 +5784,74 @@ function StudentProfile() {
   const [photoPreviewVisible, setPhotoPreviewVisible] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
 
+  // AI Analysis Modal State
+  const [aiModalVisible, setAiModalVisible] = useState(false);
+
+  // RBAC Permission for AI Comprehensive Portrait
+  const canUseAI = isFullBusinessRoleUI(user?.role) || user?.role === 'psychology_teacher';
+
   // Privacy Isolation & Decryption Application State
-  const [isDecrypted, setIsDecrypted] = useState(user?.role === 'admin' || user?.role === 'psychology_teacher');
+  const [isDecrypted, setIsDecrypted] = useState(isFullBusinessRoleUI(user?.role) || user?.role === 'psychology_teacher');
   const [applyDecryptionModalVisible, setApplyDecryptionModalVisible] = useState(false);
   const [decryptionReason, setDecryptionReason] = useState('');
   const [decryptionSubmitting, setDecryptionSubmitting] = useState(false);
 
-  const handleSubmitDecryptionRequest = () => {
+  const handleSubmitDecryptionRequest = async () => {
     if (!decryptionReason.trim()) {
       message.warning('请填写申请解密调阅档案的理由');
       return;
     }
+    if (!student) return;
     setDecryptionSubmitting(true);
-    setTimeout(() => {
-      setDecryptionSubmitting(false);
-      setIsDecrypted(true);
+    try {
+      await axiosInstance.post(`/students/${student.id}/archive-access-requests`, {
+        reason: decryptionReason.trim()
+      });
+      message.success('已成功提交档案调阅申请！系统将按两级合规审批流送达专职心理老师初审及中心主任终审。');
       setApplyDecryptionModalVisible(false);
-      message.success('已成功提交解密申请！经【心理中心主任】批复授权，获得 7 天完整诊疗笔录调阅权限。');
-    }, 1000);
+      setDecryptionReason('');
+      fetchStudent();
+    } catch (e: any) {
+      const errMsg = e?.response?.data?.error || '提交申请失败，请稍后重试';
+      message.error(errMsg);
+    } finally {
+      setDecryptionSubmitting(false);
+    }
   };
 
-  useEffect(() => {
+  const fetchStudent = useCallback(() => {
+    if (!id) return;
     axiosInstance.get(`/students/${id}`).then(res => {
       setStudent(res.data);
+      if (res.data) {
+        setIsDecrypted(res.data.hasArchiveAccess !== false);
+      }
       setLoading(false);
-    }).catch(() => {
-      message.error('加载失败');
+    }).catch((err) => {
+      const msg = err?.response?.data?.error || '加载档案失败';
+      message.error(msg);
       setLoading(false);
     });
   }, [id]);
 
-  const handleExportProfile = () => {
+  useEffect(() => {
+    fetchStudent();
+  }, [fetchStudent]);
+
+  const handleExportProfile = async () => {
+    if (!student) return;
+    try {
+      await axiosInstance.post(`/students/${student.id}/export-log`);
+    } catch (e: any) {
+      if (e?.response?.status === 403) {
+        message.error(e?.response?.data?.error || '权限越界：无权导出该学生档案');
+        return;
+      }
+      console.warn('Export log recording failed:', e);
+    }
+
     const htmlContent = `
-      <html><head><meta charset="UTF-8"><title>${student.name} 心理档案</title>
+      <html><head><meta charset="UTF-8"><title>${escapeHtml(student.name)} 心理档案</title>
       <style>
         body { font-family: sans-serif; padding: 40px; line-height: 1.6; color: #333; }
         h1 { text-align: center; border-bottom: 2px solid #000; padding-bottom: 10px; }
@@ -3701,33 +5861,33 @@ function StudentProfile() {
         th { background: #f5f5f5; width: 20%; }
       </style>
       </head><body>
-        <h1>${student.name} 学生档案</h1>
+        <h1>${escapeHtml(student.name)} 学生档案</h1>
         
         <h2>基础信息</h2>
         <table>
-          <tr><th>学号</th><td>${student.studentNumber || '-'}</td><th>年级班级</th><td>${student.grade || '-'} ${student.class || '-'}</td></tr>
-          <tr><th>性别</th><td>${student.gender || '-'}</td><th>出生年月</th><td>${student.birthDate || '-'}</td></tr>
-          <tr><th>家庭住址</th><td colspan="3">${student.homeAddress || '-'}</td></tr>
+          <tr><th>学号</th><td>${escapeHtml(student.studentNumber) || '-'}</td><th>年级班级</th><td>${escapeHtml(student.grade) || '-'} ${escapeHtml(student.class) || '-'}</td></tr>
+          <tr><th>性别</th><td>${escapeHtml(student.gender) || '-'}</td><th>出生年月</th><td>${escapeHtml(student.birthDate) || '-'}</td></tr>
+          <tr><th>家庭住址</th><td colspan="3">${escapeHtml(student.homeAddress) || '-'}</td></tr>
         </table>
 
         <h2>深度背景与风险评估</h2>
         <table>
-          <tr><th>自杀风险程度</th><td>${student.suicideRisk || '-'}</td><th>心理风险评估 (级)</th><td>${student.warningLevel || 0}</td></tr>
-          <tr><th>近期在校表现</th><td colspan="3">${student.schoolPerformance || student.issueSummary || '-'}</td></tr>
-          <tr><th>问题概述</th><td colspan="3">${student.issueSummary || '-'}</td></tr>
-          <tr><th>躯体疾病史</th><td colspan="3">${student.medicalHistory || '-'}</td></tr>
-          <tr><th>支持人员</th><td colspan="3">${student.supportMembers || '-'}</td></tr>
-          <tr><th>重大生活事件</th><td colspan="3">${student.lifeEvents || '-'}</td></tr>
+          <tr><th>自杀风险程度</th><td>${escapeHtml(student.suicideRisk) || '-'}</td><th>心理风险评估 (级)</th><td>${escapeHtml(student.warningLevel) || 0}</td></tr>
+          <tr><th>近期在校表现</th><td colspan="3">${escapeHtml(student.schoolPerformance || student.issueSummary) || '-'}</td></tr>
+          <tr><th>问题概述</th><td colspan="3">${escapeHtml(student.issueSummary) || '-'}</td></tr>
+          <tr><th>躯体疾病史</th><td colspan="3">${escapeHtml(student.medicalHistory) || '-'}</td></tr>
+          <tr><th>支持人员</th><td colspan="3">${escapeHtml(student.supportMembers) || '-'}</td></tr>
+          <tr><th>重大生活事件</th><td colspan="3">${escapeHtml(student.lifeEvents) || '-'}</td></tr>
         </table>
         
-        <h2>心理测评记录 (${student.tests?.length || 0})</h2>
+        <h2>心理测评记录 (${(student.tests || []).length})</h2>
         <ul>
-          ${(student.tests || []).map((t: any) => `<li>${new Date(t.date).toLocaleDateString()} - <b>${t.testName}</b>: ${t.score}分 - ${t.suggestion || ''}</li>`).join('')}
+          ${(student.tests || []).map((t: any) => `<li>${escapeHtml(new Date(t.date).toLocaleDateString())} - <b>${escapeHtml(t.testName)}</b>: ${escapeHtml(t.score)}分 - ${escapeHtml(t.suggestion || '')}</li>`).join('')}
         </ul>
 
-         <h2>咨询辅导记录 (${student.consultations?.length || 0})</h2>
+         <h2>咨询辅导记录 (${(student.consultations || []).length})</h2>
         <ul>
-          ${(student.consultations || []).map((t: any) => `<li>${new Date(t.date).toLocaleDateString()} [${t.type}] : 主题：${t.topic}；干预：${t.intervention || '无'}</li>`).join('')}
+          ${(student.consultations || []).map((t: any) => `<li>${escapeHtml(new Date(t.date).toLocaleDateString())} [${escapeHtml(t.type)}] : 主题：${escapeHtml(t.topic)}；干预：${escapeHtml(t.intervention || '无')}</li>`).join('')}
         </ul>
       </body></html>
     `;
@@ -3738,6 +5898,7 @@ function StudentProfile() {
     a.download = `${student.name}_心理档案.html`;
     a.click();
     URL.revokeObjectURL(url);
+    message.success('档案导出成功，已录入审计追踪日志');
   };
   
     const handleDeleteProfile = () => {
@@ -3770,12 +5931,24 @@ function StudentProfile() {
               formattedValues[field] = formattedValues[field].join('，');
           }
       });
-      await axiosInstance.post('/students', { id: student.id, ...formattedValues });
-      setStudent({ ...student, ...formattedValues });
-      message.success('档案保存成功');
+      if (formattedValues.warningLevel !== undefined && formattedValues.warningLevel !== null) {
+          formattedValues.warningLevel = parseInt(formattedValues.warningLevel);
+      }
+      const res = await axiosInstance.post('/students', { id: student.id, ...formattedValues });
+      const updatedData = res.data;
+
+      setStudent((prev: any) => prev ? ({ ...prev, ...updatedData }) : null);
+      if (formattedValues.warningLevel > 0) {
+        message.success(`档案保存成功，已联动更新至 ${formattedValues.warningLevel}级预警中心！`);
+      } else {
+        message.success('档案保存成功');
+      }
       setEditModalVisible(false);
-    } catch(err) {
-      message.error('保存失败');
+      if (typeof (window as any).loadWarnings === 'function') {
+        (window as any).loadWarnings();
+      }
+    } catch(err: any) {
+      message.error(err?.response?.data?.error || '保存失败');
     }
   };
 
@@ -3785,15 +5958,27 @@ function StudentProfile() {
         const formData = new FormData();
         formData.append('file', file);
         try {
-            const res = await axiosInstance.post('/upload', formData);
-            const photoUrl = res.data.url;
-            await axiosInstance.post('/students', { id: student.id, photoUrl });
-            setStudent((prev: any) => prev ? ({ ...prev, photoUrl }) : null);
-            message.success('照片更新成功');
-            if (options.onSuccess) options.onSuccess(res.data);
+            let avatarUrl = '';
+            try {
+              const res = await axiosInstance.post(`/students/${student.id}/avatar`, formData);
+              avatarUrl = res.data.avatar || res.data.photoUrl || res.data.url;
+              if (res.data.student) {
+                setStudent((prev: any) => ({ ...prev, ...res.data.student, avatar: avatarUrl, photoUrl: avatarUrl }));
+              }
+            } catch(subErr) {
+              const res = await axiosInstance.post('/upload', formData);
+              avatarUrl = res.data.url;
+              const updateRes = await axiosInstance.post('/students', { id: student.id, avatar: avatarUrl, photoUrl: avatarUrl });
+              setStudent((prev: any) => ({ ...prev, ...updateRes.data, avatar: avatarUrl, photoUrl: avatarUrl }));
+            }
+
+            setStudent((prev: any) => prev ? ({ ...prev, avatar: avatarUrl, photoUrl: avatarUrl }) : null);
+            message.success('学生个人照片上传更新成功！');
+            if (options.onSuccess) options.onSuccess({ url: avatarUrl });
+            fetchStudent();
         } catch(e: any) {
-            console.error(e);
-            message.error('照片上传失败');
+            console.error('Photo upload error:', e);
+            message.error('照片上传失败，请重试');
             if (options.onError) options.onError(e);
         }
     }
@@ -3843,11 +6028,28 @@ function StudentProfile() {
      { label: '转介医疗建议', children: student.medicalTreatment || '-' }
   ];
 
+  const parsedObservationLogs = (() => {
+     if (!student?.observationLogs) return [];
+     if (typeof student.observationLogs === 'string') {
+       if (student.observationLogs === 'undefined' || student.observationLogs === 'null') return [];
+       try { return JSON.parse(student.observationLogs); } catch(e) { return []; }
+     }
+     return Array.isArray(student.observationLogs) ? student.observationLogs : [];
+  })();
+
   const tabs = [
      { id: 'overview', label: '档案概览' },
+     { id: 'risk_timeline', label: '风险总时间轴' },
+     { id: 'risk_trend', label: '风险趋势' },
+     { id: 'risk_evidence', label: '多源风险证据' },
+     { id: 'risk_anomalies', label: '异常变化' },
+     { id: 'ai_case_summary', label: 'AI个案摘要' },
+     { id: 'risk_cases', label: '心理风险案件' },
+     { id: 'risk_level_history', label: '风险等级历史' },
+     { id: 'observations', label: `日常观察与随访时间轴 (${parsedObservationLogs.length})` },
      { id: 'transfers', label: '学籍异动/分班履历' },
      { id: 'tests', label: '心理测评' },
-     { id: 'consultations', label: user?.role === 'psychology_teacher' || user?.role === 'admin' ? '咨询记录' : '谈心/咨询记录' },
+     { id: 'consultations', label: user?.role === 'psychology_teacher' || isFullBusinessRoleUI(user?.role) ? '咨询记录' : '谈心/咨询记录' },
      { id: 'warnings', label: '预警记录' },
      { id: 'growth', label: '成长轨迹' }
   ];
@@ -3859,37 +6061,52 @@ function StudentProfile() {
   })).sort((a: any, b: any) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
   return (
-    <div className="p-4 md:p-8 bg-slate-50 min-h-screen font-sans printable-profile relative">
+    <div className="p-4 md:p-8 bg-[#0A0D14] text-slate-100 min-h-screen font-sans printable-profile relative">
       <div className="max-w-7xl mx-auto">
         <div className="flex justify-between items-center mb-6 no-print">
            <Button onClick={() => window.history.back()} type="text" className="text-gray-500 hover:text-indigo-600 pl-0 active:scale-95 transition-all"><span className="text-xl leading-none mr-1 font-mono">←</span> 返回列表</Button>
            <Space>
+              {canUseAI && (
+                <Button 
+                  type="primary"
+                  icon={<RobotOutlined />}
+                  onClick={() => setAiModalVisible(true)}
+                  className="bg-gradient-to-r from-indigo-500 via-indigo-600 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white rounded-full font-bold shadow-sm hover:shadow-md active:scale-95 transition-all border-none flex items-center gap-1.5"
+                >
+                  AI 综合画像
+                </Button>
+              )}
               <Button type="primary" className="bg-indigo-600 hover:bg-indigo-700 rounded-full font-medium active:scale-95 transition-all" onClick={() => setEditModalVisible(true)}>编辑档案</Button>
               <Button onClick={handleExportProfile} className="rounded-full shadow-sm active:scale-95 transition-all font-medium">🖨️ 导出档案</Button>
-              {user?.role === 'admin' && <Button danger onClick={handleDeleteProfile} className="rounded-full shadow-sm active:scale-95 transition-all font-medium">🗑️ 删除档案</Button>}
+              {isFullBusinessRoleUI(user?.role) && <Button danger onClick={handleDeleteProfile} className="rounded-full shadow-sm active:scale-95 transition-all font-medium">🗑️ 删除档案</Button>}
            </Space>
         </div>
 
         {/* Header Bento */}
         <motion.div 
             layoutId={`student-card-${student.id}`}
-            className="bg-white rounded-[32px] p-8 shadow-[0_2px_20px_rgba(0,0,0,0.02)] border border-gray-100 flex flex-col md:flex-row items-center md:items-start gap-8"
+            className="bg-slate-900/60 rounded-[32px] p-8 shadow-sm border border-white/10 flex flex-col md:flex-row items-center md:items-start gap-8"
         >
             <motion.div layoutId={`student-avatar-${student.id}`} className="w-28 h-28 md:w-32 md:h-32 flex-shrink-0">
                <div 
-                  className={`w-full h-full rounded-3xl bg-gradient-to-br from-indigo-50 via-purple-50 to-blue-50 border border-gray-100 flex items-center justify-center overflow-hidden transition-all group relative shadow-sm ${student.photoUrl ? 'cursor-pointer hover:shadow-md' : ''}`}
+                  className={`w-full h-full rounded-3xl bg-gradient-to-br from-indigo-50 via-purple-50 to-blue-50 border border-gray-100 flex items-center justify-center overflow-hidden transition-all group relative shadow-sm ${(student.photoUrl || student.avatar) ? 'cursor-pointer hover:shadow-md' : ''}`}
                   onClick={() => {
-                     if (student.photoUrl) setPhotoPreviewVisible(true);
+                     if (student.photoUrl || student.avatar) setPhotoPreviewVisible(true);
                   }}
                >
-                  {student.photoUrl ? (
-                      <img src={student.photoUrl} alt="avatar" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                  {(student.photoUrl || student.avatar) ? (
+                      <img 
+                         src={getFileUrl(student.avatar || student.photoUrl)} 
+                         alt={student.name || "avatar"} 
+                         className="w-full h-full object-cover rounded-3xl group-hover:scale-105 transition-transform duration-300" 
+                         onError={handleAvatarError}
+                      />
                   ) : (
-                      <div className="text-[4rem] font-bold text-indigo-600 opacity-80 group-hover:scale-110 transition-transform select-none">{student.name?.[0]}</div>
+                      <div className="text-[4rem] font-bold text-indigo-600 opacity-80 group-hover:scale-110 transition-transform select-none">{student.name?.[0] || '生'}</div>
                   )}
                   
                   <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 p-2 rounded-3xl backdrop-blur-[2px]">
-                     {student.photoUrl && (
+                     {(student.photoUrl || student.avatar) && (
                         <button 
                           type="button" 
                           onClick={(e) => { e.stopPropagation(); setPhotoPreviewVisible(true); }}
@@ -3914,12 +6131,12 @@ function StudentProfile() {
             
             <div className="flex-1 text-center md:text-left">
                 <div className="flex flex-col md:flex-row md:items-center gap-4 mb-3">
-                   <h1 className="text-3xl md:text-4xl font-extrabold text-gray-900 tracking-tight">{student.name}</h1>
+                   <h1 className="text-3xl md:text-4xl font-extrabold text-white tracking-tight">{student.name}</h1>
                    <div className="flex flex-wrap justify-center md:justify-start gap-2">
-                       <span className="px-3 py-1 bg-gray-100 text-gray-600 rounded-lg text-sm font-semibold tracking-wide border border-gray-200/60">
+                       <span className="px-3 py-1 bg-white/10 text-slate-300 rounded-lg text-sm font-semibold tracking-wide border border-white/10">
                           {student.grade} {student.class}
                        </span>
-                       <span className="px-3 py-1 bg-gray-50 text-gray-400 rounded-lg text-sm font-mono tracking-wider border border-gray-100">
+                       <span className="px-3 py-1 bg-white/5 text-slate-400 rounded-lg text-sm font-mono tracking-wider border border-white/10">
                           ID: {student.studentNumber}
                        </span>
                    </div>
@@ -3929,13 +6146,23 @@ function StudentProfile() {
                    <div className="flex items-center gap-2">
                       <span className="text-sm text-gray-400 font-medium">心理风险评估: </span>
                       {student.warningLevel > 0 ? (
-                          <div className="px-3 py-1 bg-red-50 border border-red-100/80 text-red-600 rounded-full text-xs font-bold shadow-sm flex items-center gap-2">
+                          <div 
+                             onClick={() => setActiveTab('risk_level_history')}
+                             className="px-3 py-1 bg-red-50 border border-red-100/80 text-red-600 rounded-full text-xs font-bold shadow-sm flex items-center gap-2 cursor-pointer hover:bg-red-100 transition-colors"
+                             title="点击查阅/调整风险等级证据链"
+                          >
                              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
                              存在预警 ({student.warningLevel}级)
+                             <span className="text-[11px] underline ml-0.5 opacity-80">证据链</span>
                           </div>
                       ) : (
-                          <div className="px-3 py-1 bg-emerald-50 border border-emerald-100/80 text-emerald-600 rounded-full text-xs font-bold flex items-center gap-1.5">
+                          <div 
+                             onClick={() => setActiveTab('risk_level_history')}
+                             className="px-3 py-1 bg-emerald-50 border border-emerald-100/80 text-emerald-600 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-emerald-100 transition-colors"
+                             title="点击查阅/调整风险等级证据链"
+                          >
                              <div className="w-1.5 h-1.5 rounded-full bg-emerald-500"></div>安全状态
+                             <span className="text-[11px] underline ml-0.5 opacity-80">定级历史</span>
                           </div>
                       )}
                    </div>
@@ -3967,12 +6194,12 @@ function StudentProfile() {
                <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`relative px-5 py-2.5 rounded-full text-sm font-semibold transition-colors ${activeTab === tab.id ? 'text-indigo-600' : 'text-gray-500 hover:text-gray-900 border border-gray-200/60 bg-white shadow-sm hover:bg-gray-50'}`}
+                  className={`relative px-5 py-2.5 rounded-full text-sm font-semibold transition-colors ${activeTab === tab.id ? 'text-cyan-300 font-bold' : 'text-slate-400 hover:text-white border border-white/10 bg-white/5 hover:bg-white/10'}`}
                >
                   {activeTab === tab.id && (
                      <motion.div
                         layoutId="active-tab-profile"
-                        className="absolute inset-0 bg-indigo-50 border border-indigo-100 rounded-full -z-10"
+                        className="absolute inset-0 bg-cyan-500/20 border border-cyan-500/30 rounded-full -z-10"
                         transition={{ type: "spring", stiffness: 400, damping: 30 }}
                      />
                   )}
@@ -3989,13 +6216,13 @@ function StudentProfile() {
                animate={{ opacity: 1, y: 0 }}
                exit={{ opacity: 0, y: -10 }}
                transition={{ duration: 0.2 }}
-               className="bg-white rounded-[32px] p-6 md:p-8 shadow-[0_2px_20px_rgba(0,0,0,0.02)] border border-gray-100 min-h-[400px]"
+               className="bg-slate-900/60 rounded-[32px] p-6 md:p-8 shadow-sm border border-white/10 min-h-[400px]"
             >
                {activeTab === 'overview' && (
                   <div className="space-y-10">
                      <div>
-                         <h3 className="text-lg font-bold text-gray-900 mb-5 flex items-center gap-2">
-                             <div className="w-1 h-5 bg-indigo-500 rounded-full"></div>基础与家庭信息
+                         <h3 className="text-lg font-bold text-white mb-5 flex items-center gap-2">
+                             <div className="w-1 h-5 bg-cyan-400 rounded-full"></div>基础与家庭信息
                          </h3>
                          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
                              {basicItems.map((item, idx) => (
@@ -4007,8 +6234,8 @@ function StudentProfile() {
                          </div>
                      </div>
                      <div>
-                         <h3 className="text-lg font-bold text-gray-900 mb-5 flex items-center gap-2">
-                             <div className="w-1 h-5 bg-purple-500 rounded-full"></div>深度背景 (一生一策)
+                         <h3 className="text-lg font-bold text-white mb-5 flex items-center gap-2">
+                             <div className="w-1 h-5 bg-purple-400 rounded-full"></div>深度背景 (一生一策)
                          </h3>
                          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                              {advancedItems.map((item, idx) => (
@@ -4021,7 +6248,7 @@ function StudentProfile() {
                                 <div className="bg-white border border-gray-100 p-4 rounded-2xl shadow-sm hover:shadow-md transition-shadow md:col-span-2">
                                      <div className="text-xs text-purple-500 font-bold mb-2 uppercase tracking-wide">重大生活事件</div>
                                      <div className="flex flex-wrap gap-2">
-                                        {student.lifeEvents.split('，').map((e:string, i:number) => (
+                                        {String(student.lifeEvents || '').split(/[,，]/).map((e:string) => e.trim()).filter(Boolean).map((e:string, i:number) => (
                                             <span key={i} className="px-3 py-1 bg-red-50 text-red-600 rounded-lg text-sm font-semibold">{e}</span>
                                         ))}
                                      </div>
@@ -4032,10 +6259,97 @@ function StudentProfile() {
                   </div>
                )}
 
+               {activeTab === 'risk_cases' && (
+                  <div>
+                     <StudentRiskCaseHistory
+                        studentId={student.id}
+                        student={student}
+                        currentUser={user}
+                     />
+                  </div>
+               )}
+
+               {activeTab === 'observations' && (
+                  <div>
+                     <div className="flex justify-between items-center mb-6 border-b border-gray-100 pb-4">
+                        <div>
+                           <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                              <span>⚡ 班主任3秒日常观察与随访时间轴</span>
+                              <Tag color="cyan" className="rounded-full px-3 font-bold font-mono">
+                                 共 {parsedObservationLogs.length} 条记录
+                              </Tag>
+                           </h3>
+                           <p className="text-xs text-gray-400 mt-1">按时间倒序展示班主任3秒快捷上报的微观察记录及心理老师随访反馈</p>
+                        </div>
+                     </div>
+
+                     {parsedObservationLogs.length === 0 ? (
+                        <div className="py-20 text-center text-gray-400">
+                           <div className="text-3xl mb-2">🌱</div>
+                           <div>该生暂无班主任日常微观察或随访上报记录</div>
+                        </div>
+                     ) : (
+                        <div className="relative pl-6 sm:pl-8 border-l-2 border-emerald-100 space-y-6 py-2">
+                           {parsedObservationLogs
+                              .slice()
+                              .sort((a: any, b: any) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime())
+                              .map((obs: any, idx: number) => (
+                                 <div key={obs.id || idx} className="relative group">
+                                    <div className="absolute -left-[31px] sm:-left-[39px] top-2 w-4 h-4 rounded-full border-[3px] border-emerald-200 bg-emerald-500 z-10 transition-transform group-hover:scale-125 shadow-sm"></div>
+
+                                    <div className="bg-white/[0.03] border border-white/10 p-5 rounded-2xl shadow-sm hover:shadow-md transition-all space-y-3">
+                                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-50 pb-3">
+                                          <div className="flex items-center gap-2 flex-wrap">
+                                             <span className="font-bold text-white text-sm">{obs.reporter || '班主任'}</span>
+                                             <Tag color="green" className="font-bold text-xs border-none bg-emerald-50 text-emerald-700">
+                                                {obs.status || '心理老师已关注'}
+                                             </Tag>
+                                          </div>
+                                          <span className="text-xs font-mono text-slate-400 bg-white/5 px-2.5 py-1 rounded-lg border border-white/10">
+                                             {obs.date}
+                                          </span>
+                                       </div>
+
+                                       <div className="space-y-2">
+                                          <div className="flex items-center gap-2 flex-wrap">
+                                             <span className="text-xs text-slate-400 font-bold uppercase tracking-wider">观察标签:</span>
+                                             {Array.isArray(obs.tags) ? obs.tags.map((t: string, ti: number) => (
+                                                <Tag key={ti} color="cyan" className="font-bold text-xs">{t}</Tag>
+                                             )) : <Tag color="blue">{obs.tags}</Tag>}
+                                          </div>
+
+                                          {obs.notes && (
+                                             <div className="text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10 leading-relaxed">
+                                                <span className="text-slate-400 font-bold mr-1">详情备注:</span> {obs.notes}
+                                             </div>
+                                          )}
+
+                                          {Array.isArray(obs.followUpNotes) && obs.followUpNotes.length > 0 && (
+                                             <div className="mt-3 space-y-2 pt-2 border-t border-slate-100">
+                                                <div className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+                                                   <span>💬 心理老师二次随访与跟踪反馈:</span>
+                                                </div>
+                                                {obs.followUpNotes.map((fn: any, fni: number) => (
+                                                   <div key={fni} className="text-xs bg-emerald-50/60 p-2.5 rounded-xl border border-emerald-100/60 text-slate-800">
+                                                      <div className="text-[10px] text-emerald-600 font-mono mb-1">{fn.date} ({fn.author})</div>
+                                                      <div>{fn.text}</div>
+                                                   </div>
+                                                ))}
+                                             </div>
+                                          )}
+                                       </div>
+                                    </div>
+                                 </div>
+                              ))}
+                        </div>
+                     )}
+                  </div>
+               )}
+
                {activeTab === 'transfers' && (
                   <div>
-                     <h3 className="text-lg font-bold text-gray-900 mb-6 border-b border-gray-100 pb-4 flex items-center gap-2">
-                        <SwapRightOutlined className="text-indigo-600" /> 学籍异动与班级履历 (档案随人走)
+                     <h3 className="text-lg font-bold text-white mb-6 border-b border-white/10 pb-4 flex items-center gap-2">
+                        <SwapRightOutlined className="text-cyan-400" /> 学籍异动与班级履历 (档案随人走)
                      </h3>
                      
                      <div className="space-y-6">
@@ -4047,7 +6361,7 @@ function StudentProfile() {
                         </div>
 
                         {student.transferHistory ? (
-                           <div className="bg-white border border-gray-100 p-6 rounded-2xl shadow-sm space-y-3">
+                           <div className="bg-white/[0.03] border border-white/10 p-6 rounded-2xl shadow-sm space-y-3">
                               <div className="text-xs font-bold text-gray-500 uppercase tracking-wide">历史调班/选课异动文本记录</div>
                               <div className="text-sm font-medium text-gray-800 whitespace-pre-wrap font-mono leading-relaxed bg-gray-50 p-4 rounded-xl">
                                  {student.transferHistory}
@@ -4062,21 +6376,36 @@ function StudentProfile() {
 
                {activeTab === 'tests' && (
                   <div>
-                      <h3 className="text-lg font-bold text-gray-900 mb-6 border-b border-gray-100 pb-4">历次心理测评报告</h3>
+                      <h3 className="text-lg font-bold text-white mb-6 border-b border-white/10 pb-4">历次心理测评报告</h3>
                       {!student.tests?.length ? (
                           <div className="py-20 text-center text-gray-400">暂无测评记录</div>
                       ) : (
                           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                             {student.tests.sort((a:any,b:any) => new Date(b.date).getTime() - new Date(a.date).getTime()).map((t: any, i: number) => (
-                                <div key={i} className="bg-white border border-gray-200 hover:border-indigo-300 p-6 rounded-2xl shadow-sm transition-all group">
+                             {[...(student.tests || [])].sort((a:any,b:any) => new Date(b.date).getTime() - new Date(a.date).getTime()).map((t: any) => (
+                                <div key={`${student.id}:${t.id}`} className="bg-white/[0.03] border border-white/10 hover:border-cyan-500/40 p-6 rounded-2xl shadow-sm transition-all group">
                                     <div className="flex justify-between items-start mb-4">
                                         <div className="text-xs font-mono text-gray-400 bg-gray-50 px-2 py-1 rounded-md">{new Date(t.date).toLocaleDateString()}</div>
                                         <div className="text-2xl font-black text-indigo-600">{t.score}<span className="text-sm font-medium text-indigo-400 ml-1">分</span></div>
                                     </div>
-                                    <h4 className="font-bold text-gray-800 text-lg mb-2">{t.testName}</h4>
+                                    <h4 className="font-bold text-white text-lg mb-2">{t.testName}</h4>
                                     <div className="text-sm text-gray-600 bg-indigo-50/50 p-3 rounded-xl border border-indigo-50/50 group-hover:bg-indigo-50 transition-colors">
                                         {t.suggestion || '无结果建议'}
                                     </div>
+                                    <AIInterpretationCard
+                                      key={`${student.id}:${t.id}`}
+                                      studentId={student.id}
+                                      testResultId={t.id}
+                                      scaleData={{
+                                        studentId: student.id,
+                                        testId: t.id,
+                                        studentName: student.name,
+                                        grade: student.grade,
+                                        class: student.class,
+                                        testName: t.testName,
+                                        score: t.score,
+                                        suggestion: t.suggestion
+                                      }}
+                                    />
                                 </div>
                              ))}
                           </div>
@@ -4119,13 +6448,13 @@ function StudentProfile() {
                       </div>
 
                       <div className="flex justify-between items-center mb-6 border-b border-gray-100 pb-4">
-                         <h3 className="text-lg font-bold text-gray-900">谈心/咨询辅导记录</h3>
+                         <h3 className="text-lg font-bold text-white">谈心/咨询辅导记录</h3>
                       </div>
                       {!student.consultations?.length ? (
                           <div className="py-20 text-center text-gray-400">暂无相关记录</div>
                       ) : (
                           <div className="relative pl-6 sm:pl-8 border-l-2 border-slate-100 space-y-10 py-4">
-                              {student.consultations.sort((a:any,b:any) => new Date(b.date).getTime() - new Date(a.date).getTime()).map((c: any, i: number) => {
+                              {[...(student.consultations || [])].sort((a:any,b:any) => new Date(b.date).getTime() - new Date(a.date).getTime()).map((c: any, i: number) => {
                                   const isTalk = c.recordType === 'talk';
                                   
                                   // Determine colors based on category/type
@@ -4162,12 +6491,12 @@ function StudentProfile() {
                                       {/* Timeline Node */}
                                       <div className={`absolute -left-[45px] sm:-left-[53px] top-1.5 w-5 h-5 rounded-full border-[4px] bg-white z-10 transition-transform group-hover:scale-125 ${indicatorColor} shadow-sm`}></div>
                                       
-                                      <div className="bg-white border border-slate-100 p-5 sm:p-6 rounded-2xl shadow-[0_2px_12px_rgba(0,0,0,0.03)] hover:shadow-md transition-all">
+                                      <div className="bg-white/[0.03] border border-white/10 p-5 sm:p-6 rounded-2xl shadow-sm hover:shadow-md transition-all">
                                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 border-b border-slate-50 pb-4">
                                               <div className="flex items-center gap-3">
                                                   <div className="text-xl">{icon}</div>
                                                   <div>
-                                                      <span className="font-bold text-slate-800 text-lg mr-3">
+                                                      <span className="font-bold text-white text-lg mr-3">
                                                           {isTalk ? c.category : '专业心理访谈'}
                                                       </span>
                                                       <span className={`px-2.5 py-0.5 rounded-md text-xs font-bold border ${badgeColor}`}>
@@ -4175,7 +6504,7 @@ function StudentProfile() {
                                                       </span>
                                                   </div>
                                               </div>
-                                              <div className="text-sm font-mono text-slate-400 bg-slate-50 px-3 py-1 rounded-lg self-start sm:self-auto border border-slate-100">
+                                              <div className="text-sm font-mono text-slate-400 bg-white/5 px-3 py-1 rounded-lg self-start sm:self-auto border border-white/10">
                                                   {new Date(c.date).toLocaleDateString()}
                                               </div>
                                           </div>
@@ -4183,18 +6512,18 @@ function StudentProfile() {
                                           <div className="space-y-4">
                                               <div>
                                                   <div className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1.5">核心主题 / 议题</div>
-                                                  <div className="text-slate-700 font-medium">{c.topic || '-'}</div>
+                                                  <div className="text-slate-200 font-medium">{c.topic || '-'}</div>
                                               </div>
                                               
                                               {c.content && (
-                                                  <div className="bg-slate-50/80 p-4 rounded-xl border border-slate-100">
+                                                  <div className="bg-white/5 p-4 rounded-xl border border-white/10">
                                                       <div className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2 flex items-center justify-between">
                                                         <span>过程记录</span>
                                                         {!isDecrypted && !isTalk && (
                                                           <span className="text-[#00E5FF] font-mono text-[10px]">🔒 敏感笔录脱敏已隐藏部分私密文字</span>
                                                         )}
                                                       </div>
-                                                      <div className="text-slate-600 text-sm leading-relaxed whitespace-pre-wrap">
+                                                      <div className="text-slate-300 text-sm leading-relaxed whitespace-pre-wrap">
                                                         {!isDecrypted && !isTalk 
                                                           ? '【脱敏隔离】该学生包含敏感心理问题诊疗笔录。如因选课走班调班需要查阅原始干预记录，请点击上方“申请调阅解密档案”。'
                                                           : c.content}
@@ -4217,6 +6546,85 @@ function StudentProfile() {
                   </div>
                )}
 
+               {activeTab === 'risk_timeline' && (
+                  <div>
+                     <h3 className="text-lg font-bold text-white mb-6 border-b border-white/10 pb-4 flex items-center gap-2">
+                        <Activity className="text-cyan-400" size={20} /> 风险总时间轴
+                     </h3>
+                     <StudentRiskTimeline
+                        studentId={student.id}
+                        currentUser={user}
+                     />
+                  </div>
+               )}
+
+               {activeTab === 'risk_trend' && (
+                  <div>
+                     <h3 className="text-lg font-bold text-white mb-6 border-b border-white/10 pb-4 flex items-center gap-2">
+                        <TrendingUp className="text-emerald-400" size={20} /> 风险演变趋势分析
+                     </h3>
+                     <StudentRiskTrend
+                        studentId={student.id}
+                        currentUser={user}
+                     />
+                  </div>
+               )}
+
+               {activeTab === 'risk_evidence' && (
+                  <div>
+                     <h3 className="text-lg font-bold text-white mb-6 border-b border-white/10 pb-4 flex items-center gap-2">
+                        <Layers className="text-indigo-400" size={20} /> 多源风险证据视图
+                     </h3>
+                     <StudentRiskEvidence
+                        studentId={student.id}
+                        currentUser={user}
+                     />
+                  </div>
+               )}
+
+               {activeTab === 'risk_anomalies' && (
+                  <div>
+                     <h3 className="text-lg font-bold text-white mb-6 border-b border-white/10 pb-4 flex items-center gap-2">
+                        <AlertTriangle className="text-amber-400" size={20} /> 异常变化识别
+                     </h3>
+                     <StudentRiskAnomalies
+                        studentId={student.id}
+                        currentUser={user}
+                     />
+                  </div>
+               )}
+
+               {activeTab === 'ai_case_summary' && (
+                  <div>
+                     <StudentAiCaseSummary
+                        studentId={student.id}
+                        studentName={student.name}
+                        warningLevel={student.warningLevel}
+                        currentUser={user}
+                     />
+                  </div>
+               )}
+
+               {activeTab === 'risk_level_history' && (
+                  <div>
+                     <h3 className="text-lg font-bold text-white mb-6 border-b border-white/10 pb-4 flex items-center gap-2">
+                        <HistoryIcon className="text-indigo-400" size={20} /> 心理风险等级流转证据链
+                     </h3>
+                     <RiskLevelTimeline
+                        studentId={student.id}
+                        currentWarningLevel={student.warningLevel}
+                        currentUser={user}
+                        onLevelChanged={(newLevel) => {
+                           setStudent((prev: any) => prev ? ({ ...prev, warningLevel: newLevel }) : null);
+                           fetchStudent();
+                           if (typeof (window as any).loadWarnings === "function") {
+                              (window as any).loadWarnings();
+                           }
+                        }}
+                     />
+                  </div>
+               )}
+
                {activeTab === 'warnings' && (
                   <div>
                       <h3 className="text-lg font-bold text-gray-900 mb-6 border-b border-gray-100 pb-4 flex items-center gap-2">
@@ -4234,16 +6642,16 @@ function StudentProfile() {
                               content: (
                                   <>
                                       <div className="mb-1 text-gray-400 text-xs font-mono">{new Date(item._time).toLocaleString()}</div>
-                                      <div className="bg-white border border-gray-100 p-5 rounded-2xl shadow-sm">
+                                      <div className="bg-white/[0.03] border border-white/10 p-5 rounded-2xl shadow-sm">
                                           {item._category === 'incident' ? (
                                               <>
                                                  <div className="text-red-500 font-bold mb-2">🔴突发事件 ({item.location})</div>
-                                                 <div className="text-gray-700 text-sm">{item.description}</div>
+                                                 <div className="text-slate-300 text-sm">{item.description}</div>
                                               </>
                                           ) : (
                                               <>
                                                  <div className="text-orange-500 font-bold mb-2">⚠️预警跟踪 ({item.type})</div>
-                                                 <div className="text-gray-700 text-sm whitespace-pre-wrap">{item.description}</div>
+                                                 <div className="text-slate-300 text-sm whitespace-pre-wrap">{item.description}</div>
                                                  {item.attachments && (
                                                      <div className="mt-3 overflow-hidden rounded-lg border border-gray-200">
                                                          {item.attachments.includes('data:image') || item.attachments.match(/\.(jpeg|jpg|gif|png)$/) ? (
@@ -4271,7 +6679,7 @@ function StudentProfile() {
                      {testScores.length < 1 ? (
                         <div className="py-20 text-center text-gray-400">需要至少1次测评记录才能生成轨迹图表。</div>
                      ) : (
-                        <div className="h-[400px] w-full mt-8 p-4 bg-[#FAFBFD] rounded-[24px] border border-gray-100">
+                        <div className="h-[400px] w-full mt-8 p-4 bg-white/[0.03] rounded-[24px] border border-white/10">
                            <ResponsiveContainer width="100%" height="100%">
                                <LineChart data={testScores} margin={{ top: 20, right: 30, left: 10, bottom: 20 }}>
                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
@@ -4300,13 +6708,21 @@ function StudentProfile() {
           width={500}
         >
           <div className="text-center p-2">
-             <h3 className="text-xl font-extrabold text-gray-900 mb-1">{student.name} 的个人照片</h3>
+             <h3 className="text-xl font-extrabold text-white mb-1">{student.name} 的个人照片</h3>
              <p className="text-xs text-gray-400 mb-4">{student.grade} {student.class} | 学号: {student.studentNumber}</p>
              <div className="rounded-2xl overflow-hidden bg-gray-100 max-h-[65vh] flex items-center justify-center border border-gray-200 shadow-inner">
-                {student.photoUrl ? (
-                   <img src={student.photoUrl} alt={student.name} className="w-full h-auto object-contain max-h-[60vh]" />
+                {(student.photoUrl || student.avatar) ? (
+                   <img 
+                      src={getFileUrl(student.avatar || student.photoUrl)} 
+                      alt={student.name} 
+                      className="w-full h-auto object-contain max-h-[60vh] rounded-xl shadow-md" 
+                      onError={handleAvatarError}
+                   />
                 ) : (
-                   <div className="py-20 text-gray-400">暂未上传照片</div>
+                   <div className="py-20 text-gray-400 flex flex-col items-center gap-3">
+                     <img src={DEFAULT_STUDENT_AVATAR} alt="默认头像" className="w-20 h-20 object-cover rounded-2xl shadow-sm opacity-60" />
+                     <span>暂未上传照片</span>
+                   </div>
                 )}
              </div>
              <div className="mt-5 flex justify-center gap-3">
@@ -4325,7 +6741,7 @@ function StudentProfile() {
         </Modal>
 
         <Modal title={<span className="text-xl font-extrabold tracking-tight">编辑学生个人档案</span>} open={editModalVisible} onCancel={() => setEditModalVisible(false)} footer={null} forceRender width={920}>
-            <Form initialValues={{...student, supportMembers: student?.supportMembers ? student.supportMembers.split('，') : [], lifeEvents: student?.lifeEvents ? student.lifeEvents.split('，') : []}} key={student?.id || 'new'} onFinish={handleEditSave} layout="vertical" className="mt-4">
+            <Form initialValues={{...student, supportMembers: student?.supportMembers ? student.supportMembers.split(/[,，]/).map((s: string) => s.trim()).filter(Boolean) : [], lifeEvents: student?.lifeEvents ? student.lifeEvents.split(/[,，]/).map((s: string) => s.trim()).filter(Boolean) : []}} key={student?.id || 'new'} onFinish={handleEditSave} layout="vertical" className="mt-4">
               <Tabs defaultActiveKey="basic" className="h-[62vh] overflow-y-auto pr-4 custom-scrollbar flex-1" items={[
         { key: "basic", label: "基础与家庭", children: <>{ /* child 1 */ }
                    <div className="grid grid-cols-3 gap-x-6 gap-y-2">
@@ -4359,7 +6775,7 @@ function StudentProfile() {
                        <Form.Item name="lifeTeacher" label="生活老师/宿管老师"><Input className="rounded-lg h-10" placeholder="如：王老师 (宿舍大楼负责人)" /></Form.Item>
                        <Form.Item name="commuteType" label="上学方式"><Select className="h-10"><Option value="走读">走读</Option><Option value="住宿">住宿</Option><Option value="家长接送">家长接送</Option><Option value="校车">校车</Option><Option value="自行上下学">自行上下学</Option></Select></Form.Item>
                        <Form.Item name="livingCondition" label="居住/住宿条件"><Select className="h-10"><Option value="宿舍寄宿">宿舍寄宿</Option><Option value="走读居家">走读居家</Option><Option value="校外合租/租房">校外合租/租房</Option><Option value="亲戚家寄宿">亲戚家寄宿</Option></Select></Form.Item>
-                       <Form.Item name="transferHistory" label="学籍/转学/转班异动历史" className="col-span-2"><Input.TextArea rows={2} className="rounded-lg" placeholder="如：高一从外校转入、原A班转至B班等" /></Form.Item>
+                       <Form.Item name="transferHistory" label="学籍/转学/转班异动历史" className="col-span-2"><Input.TextArea rows={2} className="rounded-lg" placeholder="如：从外校转入、原2601班转至2603班等" /></Form.Item>
                        <Form.Item name="schoolPerformance" label="近期在校表现概况" className="col-span-2"><Input.TextArea rows={2} className="rounded-lg" placeholder="学习态度、人际交往、考勤等表现" /></Form.Item>
                     </div>
                  </> },
@@ -4382,6 +6798,26 @@ function StudentProfile() {
                 </> },
         { key: "evaluation", label: "危机评估与心理档案", children: <>
                    <div className="grid grid-cols-2 gap-4 pt-2">
+                       <div className="col-span-2 p-4 bg-red-50/80 border border-red-200/90 rounded-2xl mb-1 shadow-sm">
+                          <div className="flex items-center gap-2 mb-3 font-extrabold text-red-900 text-sm">
+                             <ShieldAlert size={18} className="text-red-600" />
+                             心理预警等级与预警系统联动设置
+                          </div>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                             <Form.Item name="warningLevel" label={<span className="font-bold text-red-900">最新心理预警等级 (设置后直接挂钩预警中心)</span>} className="mb-0">
+                                <Select className="h-10 font-bold">
+                                   <Option value={0}>0级 (健康 / 无预警 / 解除预警)</Option>
+                                   <Option value={1}>1级预警 (一级危险 - 24h密切监护与医疗干预)</Option>
+                                   <Option value={2}>2级预警 (二级关注 - 周常心理面谈跟进)</Option>
+                                   <Option value={3}>3级预警 (三级预警 - 双周常态关怀跟进)</Option>
+                                   <Option value={4}>4级预警 (四级常态 - 特殊背景常态观察)</Option>
+                                </Select>
+                             </Form.Item>
+                             <Form.Item name="riskFactors" label={<span className="font-semibold text-slate-700">预警原因概览 / 风险说明</span>} className="mb-0">
+                                <Input placeholder="输入该生的核心预警因素，如：情绪抑郁自伤言论、重大家庭变故等" className="h-10 rounded-lg" />
+                             </Form.Item>
+                          </div>
+                       </div>
                        <Form.Item name="issueSummary" label="问题概述 (核心心理/行为问题)" className="col-span-2"><Input.TextArea rows={2} className="rounded-lg" placeholder="重点描述学生主要困扰或关注焦点" /></Form.Item>
                        <Form.Item name="suicideRisk" label="自杀风险程度"><Select className="h-10"><Option value="无风险">无风险</Option><Option value="低风险">低风险</Option><Option value="中风险">中风险</Option><Option value="高风险(须立即通报)">高风险(须立即通报)</Option></Select></Form.Item>
                        <Form.Item name="supportMembers" label="校内外重要支持系统">
@@ -4456,6 +6892,37 @@ function StudentProfile() {
             </div>
           </div>
         </Modal>
+
+        {/* AI Comprehensive Psychological & Behavioral Profile Modal */}
+        <StudentAIAnalysisModal
+          key={student?.id ? `student-ai-modal-${student.id}` : 'student-ai-modal-none'}
+          open={aiModalVisible}
+          onCancel={() => setAiModalVisible(false)}
+          studentPayload={student ? {
+            basicInfo: {
+              id: student.id,
+              studentNumber: student.studentNumber,
+              name: student.name,
+              gender: student.gender,
+              grade: student.grade,
+              class: student.class,
+              warningLevel: student.warningLevel,
+              homeAddress: student.homeAddress,
+              medicalHistory: student.medicalHistory,
+              supportMembers: student.supportMembers,
+              lifeEvents: student.lifeEvents,
+              issueSummary: student.issueSummary || student.schoolPerformance,
+              suicideRisk: student.suicideRisk,
+              parentContact: student.parentContact || student.phone,
+              notes: student.notes,
+            },
+            psyTests: Array.isArray(student.tests) ? student.tests : [],
+            talkRecords: Array.isArray(student.talkRecords) ? student.talkRecords : [],
+            consultations: Array.isArray(student.consultations) ? student.consultations : [],
+            warnings: Array.isArray(student.warnings) ? student.warnings : (student.warningLevel > 0 ? [{ level: student.warningLevel, date: '近期', type: '风险预警' }] : []),
+          } : null}
+          onRefreshStudentData={fetchStudent}
+        />
       </div>
     </div>
   );
@@ -4469,7 +6936,7 @@ function AutoLogoutSetup() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    let timeoutId: NodeJS.Timeout;
+    let timeoutId: ReturnType<typeof setTimeout>;
 
     const resetTimer = () => {
       clearTimeout(timeoutId);
@@ -4496,26 +6963,118 @@ function AutoLogoutSetup() {
   return null;
 }
 
+function RiskSignalCenterPage() {
+  const navigate = useNavigate();
+  const { user } = getAuthData();
+
+  return (
+    <div className="p-4 md:p-8 bg-[#0A0D14] text-slate-100 min-h-screen font-sans">
+      <div className="max-w-7xl mx-auto space-y-6">
+        <RiskSignalCenter
+          currentUser={user}
+          onOpenStudentProfile={(id) => navigate('/students/' + id)}
+          onNavigateToCase={() => navigate('/warnings')}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   return (
-    <BrowserRouter>
-      <AutoLogoutSetup />
-      <Routes>
-        <Route path="/login" element={<Login />} />
-        <Route path="/" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
-        <Route path="/students" element={<PrivateRoute><StudentList /></PrivateRoute>} />
-        <Route path="/students/:id" element={<PrivateRoute><StudentProfile /></PrivateRoute>} />
-        <Route path="/warnings" element={<PrivateRoute><WarningCenter /></PrivateRoute>} />
-        <Route path="/consultations" element={<PrivateRoute><Consultations /></PrivateRoute>} />
-        <Route path="/tests" element={<PrivateRoute><PsychologicalTests /></PrivateRoute>} />
-        <Route path="/tracking" element={<PrivateRoute><HighRiskTracking /></PrivateRoute>} />
-        <Route path="/incidents" element={<PrivateRoute><IncidentUpload /></PrivateRoute>} />
-        <Route path="/transfers" element={<PrivateRoute><ClassTransferWorkbench /></PrivateRoute>} />
-        <Route path="/structure" element={<PrivateRoute><SchoolStructure /></PrivateRoute>} />
-        <Route path="/users" element={<PrivateRoute><UserManagement /></PrivateRoute>} />
-        <Route path="/audit" element={<PrivateRoute><AuditLogs /></PrivateRoute>} />
-        <Route path="*" element={<Navigate to="/" />} />
-      </Routes>
-    </BrowserRouter>
+    <ConfigProvider
+      theme={{
+        algorithm: antdTheme.darkAlgorithm,
+        token: {
+          colorPrimary: '#00E5FF',
+          colorBgBase: '#0A0D14',
+          colorBgContainer: 'rgba(15, 22, 36, 0.75)',
+          colorBgElevated: '#0F172A',
+          colorBorder: 'rgba(255, 255, 255, 0.1)',
+          colorBorderSecondary: 'rgba(255, 255, 255, 0.06)',
+          colorText: '#F8FAFC',
+          colorTextSecondary: '#94A3B8',
+          colorTextTertiary: '#64748B',
+          colorTextQuaternary: '#475569',
+          borderRadius: 12,
+          fontFamily: '"PingFang SC", "HarmonyOS Sans SC", "Inter", ui-sans-serif, system-ui, sans-serif',
+        },
+        components: {
+          Descriptions: {
+            labelBg: 'rgba(255, 255, 255, 0.03)',
+            titleColor: '#F8FAFC',
+            colorText: '#F8FAFC',
+            colorTextSecondary: '#94A3B8',
+            colorSplit: 'rgba(255, 255, 255, 0.08)',
+          },
+          Table: {
+            headerBg: 'rgba(255, 255, 255, 0.04)',
+            headerColor: '#94A3B8',
+            rowHoverBg: 'rgba(255, 255, 255, 0.05)',
+            borderColor: 'rgba(255, 255, 255, 0.08)',
+            colorText: '#CBD5E1',
+          },
+          Card: {
+            headerBg: 'transparent',
+            colorBorderSecondary: 'rgba(255, 255, 255, 0.08)',
+            colorBgContainer: 'rgba(15, 22, 36, 0.6)',
+          },
+          Modal: {
+            contentBg: 'rgba(13, 19, 32, 0.96)',
+            headerBg: 'transparent',
+            titleColor: '#FFFFFF',
+          },
+          Drawer: {
+            colorBgElevated: 'rgba(13, 19, 32, 0.96)',
+          },
+          Form: {
+            labelColor: '#94A3B8',
+          },
+          Input: {
+            colorBgContainer: 'rgba(10, 15, 26, 0.8)',
+            colorBorder: 'rgba(255, 255, 255, 0.12)',
+            colorText: '#FFFFFF',
+            colorTextPlaceholder: '#64748B',
+          },
+          Select: {
+            colorBgContainer: 'rgba(10, 15, 26, 0.8)',
+            colorBgElevated: '#0F172A',
+            colorBorder: 'rgba(255, 255, 255, 0.12)',
+            colorText: '#FFFFFF',
+            colorTextPlaceholder: '#64748B',
+          }
+        }
+      }}
+    >
+      <BrowserRouter>
+        <AutoLogoutSetup />
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          
+          {/* Pure & Isolated Student Immersive Assessment Routes (No teacher sidebars/headers) */}
+          <Route path="/assessment/fill/:scaleId" element={<StudentAssessmentView />} />
+          <Route path="/assessment/fill" element={<StudentAssessmentView />} />
+          <Route path="/student-assessment" element={<StudentAssessmentView />} />
+          <Route path="/student-assessment/:scaleId" element={<StudentAssessmentView />} />
+
+          {/* Management & Teacher Routes */}
+          <Route path="/" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
+          <Route path="/students" element={<PrivateRoute><StudentList /></PrivateRoute>} />
+          <Route path="/students/:id" element={<PrivateRoute><StudentProfile /></PrivateRoute>} />
+          <Route path="/risk-signals" element={<PrivateRoute><RiskSignalCenterPage /></PrivateRoute>} />
+          <Route path="/warnings" element={<PrivateRoute><WarningCenter /></PrivateRoute>} />
+          <Route path="/consultations" element={<PrivateRoute><Consultations /></PrivateRoute>} />
+          <Route path="/tests" element={<PrivateRoute><PsychologicalTests /></PrivateRoute>} />
+          <Route path="/tracking" element={<PrivateRoute><HighRiskTracking /></PrivateRoute>} />
+          <Route path="/incidents" element={<PrivateRoute><IncidentUpload /></PrivateRoute>} />
+          <Route path="/transfers" element={<PrivateRoute><ClassTransferWorkbench /></PrivateRoute>} />
+          <Route path="/structure" element={<PrivateRoute><SchoolStructure /></PrivateRoute>} />
+          <Route path="/users" element={<PrivateRoute><UserManagement /></PrivateRoute>} />
+          <Route path="/ai-config" element={<PrivateRoute><AiConfigManagement /></PrivateRoute>} />
+          <Route path="/audit" element={<PrivateRoute><AuditLogs /></PrivateRoute>} />
+          <Route path="*" element={<Navigate to="/" />} />
+        </Routes>
+      </BrowserRouter>
+    </ConfigProvider>
   );
 }
